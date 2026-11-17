@@ -1,0 +1,12 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ceo-dashboard",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-18",
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "vars": {
+    "MCP_PROTOCOL": "streamable-http",
+    "CEO_EMAILS": ""
+  }
+}
