@@ -70,7 +70,7 @@ async function mcpRequest(env: Env, method: string, params?: Record<string, unkn
   let payload: McpEnvelope | undefined;
   if (type.includes("application/json")) payload = JSON.parse(body) as McpEnvelope;
   else if (type.includes("text/event-stream")) {
-    for (const line of body.split("\\n")) if (line.startsWith("data:")) {
+    for (const line of body.split("\n")) if (line.startsWith("data:")) {
       try { const candidate = JSON.parse(line.slice(5).trim()) as McpEnvelope; if (candidate.id === 2) payload = candidate; } catch { /* ignore SSE comments and non-JSON frames */ }
     }
   } else throw new Error("MCP endpoint returned an unsupported content type.");
