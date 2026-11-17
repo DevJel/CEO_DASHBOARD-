@@ -1,6 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "ceo-dashboard",
+  "account_id": "f4411b0d8a7a6d0188d924b95344f149",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-18",
   "workers_dev": true,
