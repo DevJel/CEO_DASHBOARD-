@@ -2,7 +2,7 @@
 
 A separate Cloudflare Worker application for the CEO executive interface. The dashboard is a client of `DevJel/IM_THE_CEO_MCP`; it is not the authority for policies, executive memory, department ownership, approvals or organizational learning.
 
-## Architecture
+## Cloudflare account target\n\nThe Worker is explicitly targeted to the existing **Jelvan - Projects - Works** Cloudflare account (`f4411b0d8a7a6d0188d924b95344f149`), matching the personal/projects repository deployment convention. Wrangler `account_id` is pinned in `wrangler.jsonc`; deployments from this repository should use that account. No existing Worker, route, D1 database, KV namespace, R2 bucket or production service is overwritten by this configuration.\n\n## Architecture
 
 ```text
 CEO browser
@@ -46,7 +46,7 @@ The current MCP repository documents and implements a **stdio** server entrypoin
 
 The Worker connector performs MCP initialize, initialized notification, and `resources/read` for `mcp://ceo/dashboard`. It uses HTTPS only, refuses redirects, sends the token only to the configured MCP origin, and does not expose a generic browser-to-MCP proxy.
 
-## Current feature scope
+## Bindings and storage boundary\n\nNo dashboard-owned D1/KV/R2 binding is added at this stage: the MCP is the canonical source of CEO memory, department data, workflow state, review evidence and audit history. Duplicating that state in the dashboard would create competing sources of truth. The MCP connection is configured as Worker secrets (`MCP_URL`, `MCP_TOKEN`) and is server-to-server only. The Cloudflare Access identity settings are also Worker secrets. Add a Cloudflare Service Binding only after the MCP has a deployed Worker-compatible HTTP entrypoint in this same account; the current MCP repository uses STDIO, so a service binding to an unrelated existing Worker would be incorrect.\n\n## Current feature scope
 
 - CEO-only dashboard shell, responsive charcoal/orange interface.
 - Cloudflare Access JWT validation at the Worker API boundary.
