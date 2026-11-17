@@ -60,7 +60,7 @@ async function mcpRequest(env: Env, method: string, params?: Record<string, unkn
   if (initType.includes("application/json")) initBody = await init.text();
   else if (initType.includes("text/event-stream")) initBody = await init.text();
   if (initBody.includes('"error"')) throw new Error("MCP initialization returned a protocol error.");
-  const sessionHeaders = sessionId ? { "mcp-session-id": sessionId } : {};
+  const sessionHeaders = sessionId ? { "mcp-session-id": sessionId, "mcp-protocol-version": "2025-03-26" } : { "mcp-protocol-version": "2025-03-26" };
   const initialized = await post({ jsonrpc: "2.0", method: "notifications/initialized" }, sessionHeaders);
   if (!initialized.ok && initialized.status !== 202) throw new Error("MCP session initialization notification failed.");
   const response = await post({ jsonrpc: "2.0", id: 2, method, params: params || {} }, sessionHeaders);
