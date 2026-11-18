@@ -64,7 +64,7 @@ The current MCP main branch must be checked for the actual runtime review-gate i
 
 ## Validate and deploy
 
-GitHub Actions validates the Worker on pull requests and pushes to `main` using `npm run typecheck`. A manual `workflow_dispatch` deploy is available after merge. It requires the repository secret `CLOUDFLARE_API_TOKEN` with Workers Scripts edit permission scoped to the Projects & Works account. The Worker deploy target is pinned in `wrangler.jsonc`.
+GitHub Actions validates the Worker on pull requests and pushes to `main` using `npm run typecheck`. A manual `workflow_dispatch` deploy is available after merge. It requires the repository secret `CLOUDFLARE_API_TOKEN` with Workers Scripts edit permission scoped to the **IM THE CEO MCP** account (`c4fb0f1a45448747477cfc2749ab22ab`). The Worker deploy target is pinned in `wrangler.jsonc`.
 
 ```bash
 npm install
@@ -80,3 +80,8 @@ Create a Cloudflare Access self-hosted application for the Worker hostname befor
 ## Status
 
 Dashboard Worker foundation is in a draft PR and not deployed. The MCP HTTP transport, dashboard client credential issuance, Access application and policy, Worker secrets, runtime GM/WQC enforcement, and end-to-end tests remain prerequisites for production readiness.
+
+
+## Complete UI specification
+
+See [`docs/CEO-DASHBOARD-UI-REQUIREMENTS.md`](docs/CEO-DASHBOARD-UI-REQUIREMENTS.md) for the complete module-by-module navigation, UI behavior, backend MCP contract requirements, and production acceptance checklist. The dashboard is currently a foundation; modules must not be shown as operational until supported by verified MCP resources/tools.
