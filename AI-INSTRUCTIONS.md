@@ -14,3 +14,5 @@
 - Do not expose unrestricted MCP tools. Keep the read-only allowlist until safe action workflows exist.
 - Use semantic accessible HTML, responsive layout, reduced-motion support and canonical SVG.
 - Keep the dashboard and MCP repositories separate; update integration contract and handover when endpoints change.
+
+- Never log Access assertions, bearer tokens, private-memory values or executive report bodies. Keep invocation logs, persistent logs and traces disabled; keep query-string redaction enabled.
