@@ -13,8 +13,29 @@ const encoder = new TextEncoder();
 const asArrayBuffer = (bytes: Uint8Array): ArrayBuffer => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
 const keyCache = new Map<string, CryptoKey>();
 
-function json(data: unknown, status = 200): Response {
-  return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+function json(data: unknown, status = 200, extra: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", ...extra } });
+}
+async function privateJson(data: unknown, request: Request, maxAge = 5): Promise<Response> {
+  const body = JSON.stringify(data);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(body)));
+  const etag = '"' + [...digest].map(b => b.toString(16).padStart(2, "0")).join("") + '"';
+  const headers = { "cache-control": `private, max-age=${maxAge}, must-revalidate, stale-while-revalidate=10`, "etag": etag, "vary": "Cookie, CF-Access-JWT-Assertion", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" };
+  if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers });
+  return new Response(body, { status: 200, headers: { "content-type": "application/json; charset=utf-8", ...headers } });
+}
+const mcpReadCache = new Map<string, { expires: number; value?: any; pending?: Promise<any> }>();
+async function cachedMcp(key: string, load: () => Promise<any>, ttl = 4000): Promise<any> {
+  const current = mcpReadCache.get(key);
+  if (current?.value !== undefined && current.expires > Date.now()) return current.value;
+  if (current?.pending) return current.pending;
+  const entry: { expires: number; value?: any; pending?: Promise<any> } = { expires: 0 };
+  const pending = load().then(value => { entry.value = value; entry.expires = Date.now() + ttl; entry.pending = undefined; return value; })
+    .catch(error => { mcpReadCache.delete(key); throw error; });
+  entry.pending = pending;
+  mcpReadCache.set(key, entry);
+  if (mcpReadCache.size > 128) { const oldest = mcpReadCache.keys().next().value; if (oldest) mcpReadCache.delete(oldest); }
+  return pending;
 }
 function b64url(input: string): Uint8Array {
   const raw = atob(input.replace(/-/g, "+").replace(/_/g, "/"));
@@ -28,7 +49,8 @@ async function verifyAccess(request: Request, env: Env): Promise<AccessClaims> {
   const header = JSON.parse(new TextDecoder().decode(b64url(parts[0]))) as { kid?: string; alg?: string };
   const claims = JSON.parse(new TextDecoder().decode(b64url(parts[1]))) as AccessClaims;
   if (header.alg !== "RS256" || !header.kid) throw new Error("Unsupported Access token.");
-  if (!claims.exp || claims.exp <= Math.floor(Date.now() / 1000)) throw new Error("Access assertion expired.");
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  if (!claims.exp || claims.exp <= nowSeconds || (claims.nbf && claims.nbf > nowSeconds + 30) || !claims.sub) throw new Error("Access assertion is expired or invalid.");
   const issuer = `https://${env.ACCESS_TEAM_DOMAIN.replace(/^https?:\/\//, "").replace(/\/$/, "")}`;
   if (claims.iss !== issuer || !Array.isArray(claims.aud) || !claims.aud.includes(env.ACCESS_AUD)) throw new Error("Access token issuer or audience mismatch.");
   let key = keyCache.get(header.kid);
@@ -50,35 +72,20 @@ async function verifyAccess(request: Request, env: Env): Promise<AccessClaims> {
 
 async function mcpRequest(env: Env, method: string, params?: Record<string, unknown>): Promise<any> {
   const [mcpUrl, mcpToken] = await Promise.all([env.MCP_URL.get(), env.MCP_TOKEN.get()]);
-  if (!mcpUrl || !mcpToken) throw new Error("MCP URL and client token Secrets Store bindings are not configured.");
+  if (!mcpUrl || !mcpToken) throw new Error("MCP service credentials are not configured.");
   const endpoint = new URL(mcpUrl);
-  if (endpoint.protocol !== "https:") throw new Error("MCP endpoint must use HTTPS.");
-  const headers = { authorization: `Bearer ${mcpToken}`, "content-type": "application/json", accept: "application/json, text/event-stream" };
-  const post = async (body: McpEnvelope, extra: Record<string, string> = {}) => fetch(endpoint, { method: "POST", headers: { ...headers, ...extra }, body: JSON.stringify(body), redirect: "error" });
-  const init = await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "ceo-dashboard-worker", version: "1.0.0" } } });
-  if (!init.ok) throw new Error(`MCP initialization failed (HTTP ${init.status}). Verify the endpoint, bearer token and supported transport.`);
-  const sessionId = init.headers.get("mcp-session-id");
-  const initType = init.headers.get("content-type") || "";
-  let initBody = "";
-  if (initType.includes("application/json")) initBody = await init.text();
-  else if (initType.includes("text/event-stream")) initBody = await init.text();
-  if (initBody.includes('"error"')) throw new Error("MCP initialization returned a protocol error.");
-  const sessionHeaders: Record<string, string> = sessionId ? { "mcp-session-id": sessionId, "mcp-protocol-version": "2025-03-26" } : { "mcp-protocol-version": "2025-03-26" };
-  const initialized = await post({ jsonrpc: "2.0", method: "notifications/initialized" }, sessionHeaders);
-  if (!initialized.ok && initialized.status !== 202) throw new Error("MCP session initialization notification failed.");
-  const response = await post({ jsonrpc: "2.0", id: 2, method, params: params || {} }, sessionHeaders);
+  if (endpoint.protocol !== "https:" || endpoint.hostname !== "im-the-ceo-mcp.imtheceomcp.workers.dev" || endpoint.pathname !== "/mcp") throw new Error("MCP endpoint does not match the approved HTTPS service.");
+  const id = crypto.randomUUID();
+  const response = await fetch(endpoint, {
+    method: "POST", headers: { authorization: `Bearer ${mcpToken}`, "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id, method, params: params || {} }), redirect: "error", signal: AbortSignal.timeout(10000)
+  });
   if (!response.ok) throw new Error(`MCP request failed (HTTP ${response.status}).`);
-  const type = response.headers.get("content-type") || "";
-  const body = await response.text();
-  let payload: McpEnvelope | undefined;
-  if (type.includes("application/json")) payload = JSON.parse(body) as McpEnvelope;
-  else if (type.includes("text/event-stream")) {
-    for (const line of body.split("\n")) if (line.startsWith("data:")) {
-      try { const candidate = JSON.parse(line.slice(5).trim()) as McpEnvelope; if (candidate.id === 2) payload = candidate; } catch { /* ignore SSE comments and non-JSON frames */ }
-    }
-  } else throw new Error("MCP endpoint returned an unsupported content type.");
-  if (!payload) throw new Error("MCP endpoint returned no matching JSON-RPC response.");
-  if (payload.error) throw new Error(`MCP error ${payload.error.code}: ${payload.error.message}`);
+  if (!(response.headers.get("content-type") || "").includes("application/json")) throw new Error("MCP returned an unsupported response format.");
+  const payload = await response.json() as McpEnvelope;
+  if (payload.id !== id) throw new Error("MCP response correlation failed.");
+  if (payload.error) throw new Error(`MCP request denied (${payload.error.code}).`);
+  if (!("result" in payload)) throw new Error("MCP response did not contain a result.");
   return payload.result;
 }
 
@@ -88,39 +95,52 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { "allow": "GET, OPTIONS" } });
-    if (url.pathname === "/healthz" && request.method === "GET") return json({ ok: true, service: "ceo-dashboard-worker", mcpBindingsConfigured: Boolean(env.MCP_URL && env.MCP_TOKEN) });
+    if (url.pathname === "/healthz" && request.method === "GET") return json({ ok: true, service: "ceo-dashboard-worker" });
+    if (url.pathname === "/readyz" && request.method === "GET") {
+      try {
+        const [mcpUrl, mcpToken] = await Promise.all([env.MCP_URL.get(), env.MCP_TOKEN.get()]);
+        if (!mcpUrl || !mcpToken) return json({ ok: false, service: "ceo-dashboard-worker", mcp: "credentials_unavailable" }, 503);
+        const endpoint = new URL(mcpUrl);
+        if (endpoint.protocol !== "https:" || endpoint.hostname !== "im-the-ceo-mcp.imtheceomcp.workers.dev") return json({ ok: false, service: "ceo-dashboard-worker", mcp: "endpoint_not_allowed" }, 503);
+        const response = await fetch(new URL("/readyz", endpoint.origin), { headers: { authorization: `Bearer ${mcpToken}` }, signal: AbortSignal.timeout(8000) });
+        const state = await response.json() as { ok?: boolean; database?: string };
+        return json({ ok: response.ok && state.ok === true, service: "ceo-dashboard-worker", mcp: response.ok ? "ready" : "not_ready", database: state.database || "unavailable" }, response.ok && state.ok ? 200 : 503);
+      } catch { return json({ ok: false, service: "ceo-dashboard-worker", mcp: "unavailable" }, 503); }
+    }
     if (url.pathname === "/" && request.method === "GET") return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'", "referrer-policy": "no-referrer", "x-frame-options": "DENY" } });
     if (url.pathname.startsWith("/api/")) {
       if (!["GET", "POST"].includes(request.method)) return json({ error: "Method not allowed." }, 405);
       try {
         const claims = await verifyAccess(request, env);
         if (url.pathname === "/api/overview" && request.method === "GET") {
-          const result = await mcpRequest(env, "resources/read", { uri: "mcp://ceo/dashboard" });
-          const textValue = result?.contents?.find((item: any) => typeof item.text === "string")?.text;
-          if (!textValue) return json({ error: "MCP dashboard resource returned no readable content." }, 502);
-          let dashboard: unknown;
-          try { dashboard = JSON.parse(textValue); } catch { return json({ error: "MCP dashboard resource is not valid JSON." }, 502); }
-          return json({ dashboard, source: "IM_THE_CEO_MCP", fetchedAt: new Date().toISOString(), authenticatedAs: claims.email, reviewEvidence: "Only source-provided metadata is recognized; dashboard does not create approvals." });
+          const dashboard = await cachedMcp(`${claims.sub}:dashboard`, async () => {
+            const result = await mcpRequest(env, "resources/read", { uri: "mcp://ceo/dashboard" });
+            const textValue = result?.contents?.find((item: any) => typeof item.text === "string")?.text;
+            if (!textValue) throw new Error("MCP dashboard resource returned no readable content.");
+            try { return JSON.parse(textValue); } catch { throw new Error("MCP dashboard resource is not valid JSON."); }
+          });
+          return privateJson({ dashboard, source: "IM_THE_CEO_MCP", reviewEvidence: "Only source-provided dual-review status is recognized; dashboard does not create approvals." }, request, 5);
         }
         if (url.pathname === "/api/resources" && request.method === "GET") {
-          return json({ resources: await mcpRequest(env, "resources/list"), source: "IM_THE_CEO_MCP" });
+          const resources = await cachedMcp(`${claims.sub}:resources`, () => mcpRequest(env, "resources/list"), 30000);
+          return privateJson({ resources, source: "IM_THE_CEO_MCP" }, request, 30);
         }
         if (url.pathname === "/api/resource" && request.method === "GET") {
           const uri = url.searchParams.get("uri");
           if (!uri || !uri.startsWith("mcp://")) return json({ error: "A valid MCP resource URI is required." }, 400);
-          const allowedResourceUris = new Set(["mcp://ceo/dashboard", "mcp://organization/org-chart", "mcp://organization/reporting-chain", "mcp://organization/department-authority", "mcp://report/ceo-daily", "mcp://report/global-standard", "mcp://approvals/matrix", "mcp://branding/company", "mcp://tools/registry", "mcp://memory/company", "mcp://compliance/calendar"]);
-          const allowedDepartmentResource = /^mcp:\/\/department\/[a-z0-9-]+(?:\/(?:charter|instructions))?$/i.test(uri);
-          if (!allowedResourceUris.has(uri) && !allowedDepartmentResource) return json({ error: "Resource is not exposed to the CEO dashboard client." }, 403);
-          const result = await mcpRequest(env, "resources/read", { uri });
+          const allowedResourceUris = new Set(["mcp://ceo/dashboard", "mcp://ceo/private-memory", "mcp://reports/approved", "mcp://reports/pending", "mcp://learning/approved", "mcp://audit/recent"]);
+          if (!allowedResourceUris.has(uri)) return json({ error: "Resource is not exposed to the CEO dashboard client." }, 403);
+          const result = await cachedMcp(`${claims.sub}:resource:${uri}`, () => mcpRequest(env, "resources/read", { uri }), uri === "mcp://ceo/private-memory" ? 1000 : 5000);
           const contents = Array.isArray(result?.contents) ? result.contents : [];
           const resource = contents.map((item: any) => {
             if (typeof item.text !== "string") return item;
             try { return { ...item, data: JSON.parse(item.text), text: undefined }; } catch { return item; }
           });
-          return json({ resource, source: "IM_THE_CEO_MCP", fetchedAt: new Date().toISOString() });
+          return privateJson({ resource, source: "IM_THE_CEO_MCP" }, request, uri === "mcp://ceo/private-memory" ? 0 : 5);
         }
         if (url.pathname === "/api/tools" && request.method === "GET") {
-          return json({ tools: await mcpRequest(env, "tools/list"), source: "IM_THE_CEO_MCP" });
+          const tools = await cachedMcp(`${claims.sub}:tools`, () => mcpRequest(env, "tools/list"), 30000);
+          return privateJson({ tools, source: "IM_THE_CEO_MCP" }, request, 30);
         }
         if (url.pathname === "/api/tool" && request.method === "POST") {
           const raw = await request.text();
@@ -136,7 +156,7 @@ export default {
       } catch (error) {
         const message = error instanceof Error ? error.message : "Request failed.";
         const status = message.includes("Access") || message.includes("authorized") || message.includes("assertion") ? 403 : 502;
-        return json({ error: message }, status);
+        return json({ error: status === 403 ? message : "The executive data service is temporarily unavailable." }, status);
       }
     }
     return json({ error: "Not found." }, 404);
