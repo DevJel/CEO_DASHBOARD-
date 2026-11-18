@@ -4,7 +4,7 @@ interface Env {
   MCP_TOKEN: SecretBinding;
   ACCESS_TEAM_DOMAIN: string;
   ACCESS_AUD: string;
-  CEO_EMAILS?: string;
+  ADMIN_EMAIL: SecretBinding;
   MCP_PROTOCOL?: string;
 }
 interface AccessClaims { aud?: string[]; exp?: number; iss?: string; email?: string; sub?: string; }
@@ -43,8 +43,8 @@ async function verifyAccess(request: Request, env: Env): Promise<AccessClaims> {
   }
   const valid = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, asArrayBuffer(b64url(parts[2])), asArrayBuffer(encoder.encode(`${parts[0]}.${parts[1]}`)));
   if (!valid) throw new Error("Access assertion signature is invalid.");
-  const allowed = (env.CEO_EMAILS || "").split(",").map(v => v.trim().toLowerCase()).filter(Boolean);
-  if (allowed.length && (!claims.email || !allowed.includes(claims.email.toLowerCase()))) throw new Error("This identity is not authorized for the CEO dashboard.");
+  const adminEmail = (await env.ADMIN_EMAIL.get()).trim().toLowerCase();
+  if (!adminEmail || !claims.email || claims.email.toLowerCase() !== adminEmail) throw new Error("This identity is not authorized for the CEO dashboard.");
   return claims;
 }
 
