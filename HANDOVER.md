@@ -35,3 +35,5 @@
 - Concurrent navigation/refresh requests produce one in-flight request per route.
 - Private memory response has Cache-Control: private, no-store and is not written to browser storage.
 - Backend errors are sanitized; private content is absent from logs.
+
+- Wrangler observability config disables invocation logs, log persistence and traces, redacts query strings and samples metrics at 10%.
