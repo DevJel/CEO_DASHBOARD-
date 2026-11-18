@@ -5,9 +5,25 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-11-18",
   "workers_dev": true,
-  "observability": { "enabled": true },
+  "observability": {
+    "enabled": true
+  },
   "vars": {
     "MCP_PROTOCOL": "streamable-http",
-    "CEO_EMAILS": ""
-  }
+    "CEO_EMAILS": "",
+    "ACCESS_TEAM_DOMAIN": "",
+    "ACCESS_AUD": ""
+  },
+  "secrets_store_secrets": [
+    {
+      "binding": "MCP_URL",
+      "store_id": "5ee7e9a0c61143849ce9e226fdd30393",
+      "secret_name": "CEO_MCP_URL"
+    },
+    {
+      "binding": "MCP_TOKEN",
+      "store_id": "5ee7e9a0c61143849ce9e226fdd30393",
+      "secret_name": "CEO_DASHBOARD_CLIENT_TOKEN"
+    }
+  ]
 }
