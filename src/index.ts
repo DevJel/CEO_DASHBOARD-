@@ -88,7 +88,7 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { "allow": "GET, OPTIONS" } });
-    if (url.pathname === "/healthz" && request.method === "GET") return json({ ok: true, service: "ceo-dashboard-worker", mcpConfigured: Boolean(env.MCP_URL && env.MCP_TOKEN) });
+    if (url.pathname === "/healthz" && request.method === "GET") return json({ ok: true, service: "ceo-dashboard-worker", mcpBindingsConfigured: Boolean(env.MCP_URL && env.MCP_TOKEN) });
     if (url.pathname === "/" && request.method === "GET") return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'", "referrer-policy": "no-referrer", "x-frame-options": "DENY" } });
     if (url.pathname.startsWith("/api/")) {
       if (!["GET", "POST"].includes(request.method)) return json({ error: "Method not allowed." }, 405);
