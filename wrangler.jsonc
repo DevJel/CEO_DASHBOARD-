@@ -10,7 +10,6 @@
   },
   "vars": {
     "MCP_PROTOCOL": "streamable-http",
-    "CEO_EMAILS": "",
     "ACCESS_TEAM_DOMAIN": "",
     "ACCESS_AUD": ""
   },
@@ -24,6 +23,11 @@
       "binding": "MCP_TOKEN",
       "store_id": "5ee7e9a0c61143849ce9e226fdd30393",
       "secret_name": "CEO_DASHBOARD_CLIENT_TOKEN"
+    },
+    {
+      "binding": "ADMIN_EMAIL",
+      "store_id": "5ee7e9a0c61143849ce9e226fdd30393",
+      "secret_name": "ADMIN_EMAIL"
     }
   ]
 }
