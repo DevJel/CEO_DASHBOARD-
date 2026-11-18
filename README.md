@@ -2,7 +2,7 @@
 
 A separate Cloudflare Worker application for the CEO executive interface. The dashboard is a client of `DevJel/IM_THE_CEO_MCP`; it is not the authority for policies, executive memory, department ownership, approvals or organizational learning.
 
-## Cloudflare account target\n\nThe Worker is explicitly targeted to the existing **Jelvan - Projects - Works** Cloudflare account (`f4411b0d8a7a6d0188d924b95344f149`), matching the personal/projects repository deployment convention. Wrangler `account_id` is pinned in `wrangler.jsonc`; deployments from this repository should use that account. No existing Worker, route, D1 database, KV namespace, R2 bucket or production service is overwritten by this configuration.\n\n## Architecture
+## Cloudflare account target\n\nThe Worker is explicitly targeted to the existing **IM THE CEO MCP** Cloudflare account (`c4fb0f1a45448747477cfc2749ab22ab`), matching the dedicated CEO MCP account. Wrangler `account_id` is pinned in `wrangler.jsonc`; deployments from this repository should use that account. The account's Worker inventory was checked and currently lists no deployed Workers. No existing Worker, route, D1 database, KV namespace, R2 bucket or production service is overwritten by this configuration.\n\n## Architecture
 
 ```text
 CEO browser
