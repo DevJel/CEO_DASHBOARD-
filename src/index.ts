@@ -27,7 +27,7 @@ async function verifyAccess(request: Request, env: Env): Promise<AccessClaims> {
   const claims = JSON.parse(new TextDecoder().decode(b64url(parts[1]))) as AccessClaims;
   if (header.alg !== "RS256" || !header.kid) throw new Error("Unsupported Access token.");
   if (!claims.exp || claims.exp <= Math.floor(Date.now() / 1000)) throw new Error("Access assertion expired.");
-  const issuer = `https://${env.ACCESS_TEAM_DOMAIN.replace(/^https?:\\/\\//, "").replace(/\\/$/, "")}`;
+  const issuer = `https://${env.ACCESS_TEAM_DOMAIN.replace(/^https?:\/\//, "").replace(/\/$/, "")}`;
   if (claims.iss !== issuer || !Array.isArray(claims.aud) || !claims.aud.includes(env.ACCESS_AUD)) throw new Error("Access token issuer or audience mismatch.");
   let key = keyCache.get(header.kid);
   if (!key) {
