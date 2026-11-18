@@ -85,3 +85,14 @@ Dashboard Worker foundation is in a draft PR and not deployed. The MCP HTTP tran
 ## Complete UI specification
 
 See [`docs/CEO-DASHBOARD-UI-REQUIREMENTS.md`](docs/CEO-DASHBOARD-UI-REQUIREMENTS.md) for the complete module-by-module navigation, UI behavior, backend MCP contract requirements, and production acceptance checklist. The dashboard is currently a foundation; modules must not be shown as operational until supported by verified MCP resources/tools.
+
+
+## Documentation map
+- DOCUMENTATION.md — dashboard architecture, APIs, security and synchronization.
+- MANUAL.md — CEO access, refresh/cache behavior and operations.
+- HANDOVER.md — backend connection, current release gates and acceptance checks.
+- AI-INSTRUCTIONS.md — mandatory dashboard coding-agent constraints.
+- docs/DATA-ACCESS-MATRIX.md — module-to-resource and access map.
+- docs/SYNC-AND-CACHE.md — deduplication, browser/Worker cache and readiness semantics.
+- docs/DESIGN-SYSTEM.md — brand, tokens, layout and motion.
+- src/brand/ceo-command.svg — canonical logo mark.
