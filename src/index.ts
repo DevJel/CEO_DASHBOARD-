@@ -7,8 +7,8 @@ interface Env {
   ADMIN_EMAIL: SecretBinding;
   MCP_PROTOCOL?: string;
 }
-interface AccessClaims { aud?: string[]; exp?: number; iss?: string; email?: string; sub?: string; }
-interface McpEnvelope { jsonrpc: string; id?: number; method?: string; params?: Record<string, unknown>; result?: any; error?: { code: number; message: string }; }
+interface AccessClaims { aud?: string[]; exp?: number; nbf?: number; iss?: string; email?: string; sub?: string; }
+interface McpEnvelope { jsonrpc: string; id?: number | string; method?: string; params?: Record<string, unknown>; result?: any; error?: { code: number; message: string }; }
 const encoder = new TextEncoder();
 const asArrayBuffer = (bytes: Uint8Array): ArrayBuffer => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
 const keyCache = new Map<string, CryptoKey>();
@@ -125,6 +125,17 @@ export default {
       if (!["GET", "POST"].includes(request.method)) return json({ error: "Method not allowed." }, 405);
       try {
         const claims = await verifyAccess(request, env);
+        if (url.pathname === "/api/readiness" && request.method === "GET") {
+          try {
+            const [mcpUrl, mcpToken] = await Promise.all([env.MCP_URL.get(), env.MCP_TOKEN.get()]);
+            if (!mcpUrl || !mcpToken) return json({ ok: false, dashboard: "authenticated", mcp: "credentials_unavailable", database: "unknown" }, 503);
+            const endpoint = new URL(mcpUrl);
+            if (endpoint.protocol !== "https:" || endpoint.hostname !== "im-the-ceo-mcp.imtheceomcp.workers.dev") return json({ ok: false, dashboard: "authenticated", mcp: "endpoint_not_allowed", database: "unknown" }, 503);
+            const response = await fetch(new URL("/readyz", endpoint.origin), { headers: { authorization: `Bearer ${mcpToken}` }, signal: AbortSignal.timeout(8000) });
+            const state = await response.json() as { ok?: boolean; database?: string };
+            return json({ ok: response.ok && state.ok === true, dashboard: "authenticated", mcp: response.ok ? "ready" : "not_ready", database: state.database || "unavailable" }, response.ok && state.ok ? 200 : 503);
+          } catch { return json({ ok: false, dashboard: "authenticated", mcp: "unavailable", database: "unknown" }, 503); }
+        }
         if (url.pathname === "/api/overview" && request.method === "GET") {
           const dashboard = await cachedMcp(`${claims.sub}:dashboard`, async () => {
             const result = await mcpRequest(env, "resources/read", { uri: "mcp://ceo/dashboard" });
