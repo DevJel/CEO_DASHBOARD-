@@ -37,3 +37,6 @@
 - 403 on /api: verify Access issuer/audience, JWT and CEO email allowlist.
 - 502 on /api: MCP transport/token/readiness problem; check MCP /readyz.
 - Module unavailable: its dedicated backend workflow is not enabled. Do not create fake rows in the browser.
+
+## Observability privacy
+Keep invocation logs, log persistence and traces disabled. Query-string redaction must remain enabled. Use aggregate platform metrics and the readiness endpoints; do not enable request-body logging for troubleshooting.
