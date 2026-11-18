@@ -85,3 +85,15 @@ Dashboard Worker foundation is in a draft PR and not deployed. The MCP HTTP tran
 ## Complete UI specification
 
 See [`docs/CEO-DASHBOARD-UI-REQUIREMENTS.md`](docs/CEO-DASHBOARD-UI-REQUIREMENTS.md) for the complete module-by-module navigation, UI behavior, backend MCP contract requirements, and production acceptance checklist. The dashboard is currently a foundation; modules must not be shown as operational until supported by verified MCP resources/tools.
+
+## Premium sign-in and executive documentation
+
+The public root route (`/`) renders the branded CEO Command sign-in landing. Its **Continue with secure sign-in** action opens `/session`, which verifies the Cloudflare Access JWT before serving the executive application. Configure Access to protect `/session` and `/api/*`, while leaving only `/` public. The landing page does not collect passwords or OTPs.
+
+Product and delivery documentation:
+- [Product specification — all 17 modules, capabilities and governance](docs/CEO-DASHBOARD-PRODUCT-SPEC.md)
+- [Security and Access runbook](docs/CEO-DASHBOARD-SECURITY-RUNBOOK.md)
+- [Operations and delivery plan](docs/CEO-DASHBOARD-OPERATIONS.md)
+- [Reference UI → MCP mapping](docs/REFERENCE-UI-MCP-MAPPING.md)
+
+The login route and UI are implementation work, not proof that Cloudflare Access has already been configured or that MCP is live. Backend modules without a verified MCP API must remain unavailable rather than showing fabricated records.
