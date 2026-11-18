@@ -1,51 +1,53 @@
-# Uploaded CEO Dashboard UI → MCP/API Mapping
+# CEO Dashboard module → MCP/API contract
 
-Reference: uploaded `CEO DASHBOARD.html` (demo prototype). Its visual hierarchy, 17-module navigation, dark executive theme, orange accent, responsive sidebar/mobile nav, cards and status panels are adopted as the dashboard UI direction. Demo values and local-only fake action handlers are deliberately excluded from the connected Worker.
+The Dashboard Worker and MCP Worker are separate Workers in the dedicated Cloudflare account. The dashboard is a client only; the MCP Worker is the authoritative backend. The frontend never receives MCP or Turso credentials.
 
-## UI modules and current backend mapping
+| Dashboard module | Backend contract | Current state |
+|---|---|---|
+| Overview | `GET /api/overview` → `mcp://ceo/dashboard` | Implemented in MCP Worker; live DB connection still requires runtime smoke verification |
+| Executive Inbox | `executive_inbox` projection | Read projection available in overview; dedicated search/detail/triage actions not enabled |
+| Departments | Existing MCP org/department resources | Existing stdio server resources remain; Worker currently exposes safe policy summary, not full department resource tree |
+| Reports & Intelligence | `POST /v1/reports`, `GET /v1/reports`, `GET /v1/reports/{id}` | Submission and dual-review APIs implemented; publication requires exact-version/hash GM + WQC approvals |
+| Decisions | `executive_decisions` | Table and overview projection exist; decision workflow/API not enabled |
+| Approvals | `approval_requests` | Table exists; request lifecycle/API not enabled |
+| Strategy & Goals | `strategic_goals` | Table and overview projection exist; CRUD/OKR workflow not enabled |
+| Projects & Initiatives | `projects` | Table and overview projection exist; CRUD/milestone workflow not enabled |
+| Risks & Issues | `risk_register` | Table and overview projection exist; CRUD/escalation workflow not enabled |
+| CEO AI / Command | MCP `tools/list`, `tools/call` | Three safe read-only tools enabled; no unrestricted command execution |
+| Organizational Learning / DIOLE | `POST /v1/learning`, `mcp://learning/approved` | CEO-approved lessons only; no autonomous policy/instruction changes |
+| Directives | `directives` | Table exists; issue/confirm/dispatch lifecycle not enabled |
+| Audit & Governance | `mcp://audit/recent` | CEO-only append-only audit reads |
+| Notifications | `executive_notifications` | Unread notification projection in overview; preference/acknowledgement API not enabled |
+| CEO Private Memory | `POST /v1/ceo/private-memory`, `mcp://ceo/private-memory` | CEO-token-only storage/read; never returned to GM/WQC or department contexts |
+| Agenda & Calendar | `executive_agenda` | Agenda projection exists; calendar sync/CRUD not enabled |
+| Settings & Security | `/healthz`, MCP resource/tool discovery | Liveness and discovery available; Access settings require deployment configuration |
 
-| Reference module | UI behavior | Current MCP resource/API | Status |
-|---|---|---|---|
-| Overview | KPI summary and executive data | `mcp://ceo/dashboard`, `GET /api/overview` | Resource exists; live connection depends on MCP HTTP transport/config |
-| Executive Inbox | inbox/search/detail/follow-up | None | Backend contract missing |
-| Departments | org chart, department detail | `mcp://organization/org-chart`, `mcp://department/{name}` | Resources exist; detail API not yet added to UI |
-| Reports & Intelligence | standards/schema and reviewed report records | `mcp://report/ceo-daily`, `mcp://report/global-standard` | Schema resources exist; report records/review evidence API missing |
-| Decisions | queue/history/action lifecycle | None | Backend contract missing |
-| Approvals | authority matrix and requests | `mcp://approvals/matrix` | Matrix exists; request/action lifecycle missing |
-| Strategy & Goals | goals, OKRs, KPI targets | None | Backend contract missing |
-| Projects & Initiatives | portfolio/milestones/risks | None | Backend contract missing |
-| Risks & Issues | risk and incident registers | None | Backend contract missing |
-| CEO AI / Command | CEO conversational command | `GET /api/tools` | Tool discovery only; command/chat API missing |
-| Organizational Learning / DIOLE | approved lessons and outcomes | `mcp://memory/company` (root descriptor only) | Learning API missing |
-| Directives | draft/preview/issue/track | None | Backend contract missing |
-| Audit & Governance | immutable audit timeline | None | Backend contract missing |
-| Notifications | alert preferences and follow-up | overview resource only | Dedicated notification API missing |
-| CEO Private Memory | private memory controls | memory root descriptor only | CEO-specific memory API missing |
-| Agenda & Calendar | executive agenda/deadlines | `mcp://compliance/calendar` | Compliance calendar resource only |
-| Settings & Security | health/branding/tool registry | `mcp://branding/company`, `mcp://tools/registry`, `/healthz` | Basic diagnostics only |
+## Dashboard Worker routes
+- `GET /api/overview`
+- `GET /api/resources`
+- `GET /api/resource?uri=mcp://...`
+- `GET /api/tools`
+- `POST /api/tool` — strict read-only allowlist
+- `GET /healthz`
 
-## Dashboard API bridge
+Every dashboard `/api/*` route verifies the Cloudflare Access JWT and matches the verified email to the server-side `ADMIN_EMAIL` Secrets Store value. The MCP client URL and token are also read asynchronously from Secrets Store.
 
-Routes implemented in the Dashboard Worker:
+## MCP Worker routes and security
+- `POST /mcp` — JSON-RPC MCP HTTP transport.
+- `GET /healthz` — public liveness only; does not prove DB readiness.
+- `GET /v1/dashboard`
+- `GET /v1/reports`, `GET /v1/reports/{id}`, `POST /v1/reports`
+- `POST /v1/reports/{id}/reviews` — GM/WQC identity determined by distinct bearer credential.
+- `POST /v1/ceo/private-memory`
+- `POST /v1/learning`
 
-- `GET /api/overview` — authenticated read of CEO dashboard MCP resource.
-- `GET /api/resources` — MCP resource discovery.
-- `GET /api/resource?uri=mcp://...` — authenticated MCP resource read.
-- `GET /api/tools` — MCP tool discovery.
-- `POST /api/tool` — tool invocation, restricted to read-only allowlist: `get_ceo_dashboard`, `get_company_policy_stack`, `check_approval_required`.
-- `GET /healthz` — Worker health and whether MCP configuration exists (not a live MCP connectivity guarantee).
+## Report publication invariant
+A report is publishable only when two distinct reviewer roles—`general_manager` and `work_quality_checker`—have approved the same report ID, version and SHA-256 content hash. Rejection/change request blocks publication. All report projections re-check both reviewer roles and hash; the UI cannot override the gate.
 
-Every `/api/*` route requires a verified Cloudflare Access JWT assertion. Tool execution is deny-by-default. Write/action tools are not enabled.
-
-## Current connection limitation
-
-The CEO MCP repo's current server uses Node.js `StdioServerTransport`; it does not expose Streamable HTTP transport or a deployed HTTP endpoint. The dashboard API adapter is ready for an authenticated Streamable HTTP endpoint, but it cannot successfully reach the current stdio-only server until the MCP HTTP transport/backend is implemented and deployed. Do not report the dashboard as live-connected until a real request succeeds.
-
-## Production UI policy
-
-- Never render prototype/demo data as live.
-- Missing module APIs render an explicit “backend API not implemented” state.
-- No simulated actions, approvals or local-only success toasts.
-- GM + WQC report gate is not implemented in dashboard; must be enforced by MCP backend and version/hash-bound evidence.
-- CEO private memory is not exposed by current `mcp://memory/company` resource; it returns a root description only.
-- Consequential actions require future backend permission checks, action preview, confirmation, idempotency and audit trail.
+## Not yet production-complete
+- Dashboard Worker has not been deployed from its branch.
+- Cloudflare Access app, team issuer and audience must be configured before dashboard APIs can pass authentication.
+- The MCP Worker is deployed, but the live workers.dev endpoint did not pass an external reachability check in this session. Database-backed authenticated smoke tests remain outstanding.
+- Existing `TURSO_DATABASE_TOKEN` is write-only in Secrets Store; its scope to the new CEO database has not been proven by the runtime.
+- Reviewer tokens exist in Secrets Store, but they still need to be provisioned only to the GM and WQC runtime environments.
+- Other module-specific mutation workflows, idempotency/confirmation for consequential actions, email/notification delivery, and full department resource bridging remain future implementation gates.
