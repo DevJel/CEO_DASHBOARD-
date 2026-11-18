@@ -45,3 +45,6 @@ GM and WQC reviewer runtimes connect separately to MCP. The dashboard browser ca
 ## Readiness
 Liveness means the Worker can respond. Readiness additionally requires the MCP service and its database. A live dashboard can still be not ready; the UI must show this truthfully.
 See MANUAL.md, HANDOVER.md, AI-INSTRUCTIONS.md and docs/DESIGN-SYSTEM.md.
+
+## Observability privacy
+Worker invocation logs, log persistence and traces are disabled in Wrangler configuration; query strings are redacted and metrics sampling is limited to 10%. Do not log Access assertions, bearer tokens, private-memory content or executive report bodies.
