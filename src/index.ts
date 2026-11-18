@@ -1,6 +1,7 @@
+interface SecretBinding { get(): Promise<string>; }
 interface Env {
-  MCP_URL: string;
-  MCP_TOKEN: string;
+  MCP_URL: SecretBinding;
+  MCP_TOKEN: SecretBinding;
   ACCESS_TEAM_DOMAIN: string;
   ACCESS_AUD: string;
   CEO_EMAILS?: string;
@@ -48,10 +49,11 @@ async function verifyAccess(request: Request, env: Env): Promise<AccessClaims> {
 }
 
 async function mcpRequest(env: Env, method: string, params?: Record<string, unknown>): Promise<any> {
-  if (!env.MCP_URL || !env.MCP_TOKEN) throw new Error("MCP_URL and MCP_TOKEN Worker secrets are not configured.");
-  const endpoint = new URL(env.MCP_URL);
+  const [mcpUrl, mcpToken] = await Promise.all([env.MCP_URL.get(), env.MCP_TOKEN.get()]);
+  if (!mcpUrl || !mcpToken) throw new Error("MCP URL and client token Secrets Store bindings are not configured.");
+  const endpoint = new URL(mcpUrl);
   if (endpoint.protocol !== "https:") throw new Error("MCP endpoint must use HTTPS.");
-  const headers = { authorization: `Bearer ${env.MCP_TOKEN}`, "content-type": "application/json", accept: "application/json, text/event-stream" };
+  const headers = { authorization: `Bearer ${mcpToken}`, "content-type": "application/json", accept: "application/json, text/event-stream" };
   const post = async (body: McpEnvelope, extra: Record<string, string> = {}) => fetch(endpoint, { method: "POST", headers: { ...headers, ...extra }, body: JSON.stringify(body), redirect: "error" });
   const init = await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "ceo-dashboard-worker", version: "1.0.0" } } });
   if (!init.ok) throw new Error(`MCP initialization failed (HTTP ${init.status}). Verify the endpoint, bearer token and supported transport.`);
