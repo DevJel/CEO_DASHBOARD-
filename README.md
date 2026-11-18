@@ -2,7 +2,7 @@
 
 A separate Cloudflare Worker application for the CEO executive interface. The dashboard is a client of `DevJel/IM_THE_CEO_MCP`; it is not the authority for policies, executive memory, department ownership, approvals or organizational learning.
 
-## Cloudflare account target\n\nThe Worker is explicitly targeted to the existing **Jelvan - Projects - Works** Cloudflare account (`f4411b0d8a7a6d0188d924b95344f149`), matching the personal/projects repository deployment convention. Wrangler `account_id` is pinned in `wrangler.jsonc`; deployments from this repository should use that account. No existing Worker, route, D1 database, KV namespace, R2 bucket or production service is overwritten by this configuration.\n\n## Architecture
+## Cloudflare account target\n\nThe Worker is explicitly targeted to the existing **IM THE CEO MCP** Cloudflare account (`c4fb0f1a45448747477cfc2749ab22ab`), matching the dedicated CEO MCP account. Wrangler `account_id` is pinned in `wrangler.jsonc`; deployments from this repository should use that account. The account's Worker inventory was checked and currently lists no deployed Workers. No existing Worker, route, D1 database, KV namespace, R2 bucket or production service is overwritten by this configuration.\n\n## Architecture
 
 ```text
 CEO browser
@@ -62,7 +62,9 @@ The dashboard is prepared to display source-provided GM and Work Quality Checker
 
 The current MCP main branch must be checked for the actual runtime review-gate implementation before this is called production-ready. A policy document or dashboard badge is not enforcement.
 
-## Develop and deploy
+## Validate and deploy
+
+GitHub Actions validates the Worker on pull requests and pushes to `main` using `npm run typecheck`. A manual `workflow_dispatch` deploy is available after merge. It requires the repository secret `CLOUDFLARE_API_TOKEN` with Workers Scripts edit permission scoped to the **IM THE CEO MCP** account (`c4fb0f1a45448747477cfc2749ab22ab`). The Worker deploy target is pinned in `wrangler.jsonc`.
 
 ```bash
 npm install
@@ -71,8 +73,15 @@ npm run dev
 npm run deploy
 ```
 
+The Cloudflare API direct-upload attempt was intentionally not used because the source is TypeScript and must be bundled by Wrangler. The Worker is not yet deployed.
+
 Create a Cloudflare Access self-hosted application for the Worker hostname before exposing it publicly. Configure CEO-only identity policy and MFA. Add the four secrets above after the MCP HTTP endpoint and client credential exist.
 
 ## Status
 
-Initial dashboard Worker foundation. The MCP HTTP transport, client credential issuance, persistent dashboard features, runtime GM/WQC enforcement, and end-to-end tests remain prerequisites for production readiness.
+Dashboard Worker foundation is in a draft PR and not deployed. The MCP HTTP transport, dashboard client credential issuance, Access application and policy, Worker secrets, runtime GM/WQC enforcement, and end-to-end tests remain prerequisites for production readiness.
+
+
+## Complete UI specification
+
+See [`docs/CEO-DASHBOARD-UI-REQUIREMENTS.md`](docs/CEO-DASHBOARD-UI-REQUIREMENTS.md) for the complete module-by-module navigation, UI behavior, backend MCP contract requirements, and production acceptance checklist. The dashboard is currently a foundation; modules must not be shown as operational until supported by verified MCP resources/tools.
