@@ -88,16 +88,43 @@ export default {
     if (url.pathname === "/healthz" && request.method === "GET") return json({ ok: true, service: "ceo-dashboard-worker", mcpConfigured: Boolean(env.MCP_URL && env.MCP_TOKEN) });
     if (url.pathname === "/" && request.method === "GET") return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'", "referrer-policy": "no-referrer", "x-frame-options": "DENY" } });
     if (url.pathname.startsWith("/api/")) {
-      if (request.method !== "GET") return json({ error: "Method not allowed." }, 405);
+      if (!["GET", "POST"].includes(request.method)) return json({ error: "Method not allowed." }, 405);
       try {
-        await verifyAccess(request, env);
-        if (url.pathname === "/api/overview") {
+        const claims = await verifyAccess(request, env);
+        if (url.pathname === "/api/overview" && request.method === "GET") {
           const result = await mcpRequest(env, "resources/read", { uri: "mcp://ceo/dashboard" });
-          const textValue = result?.contents?.find((item: any) => item.mimeType === "application/json" || typeof item.text === "string")?.text;
+          const textValue = result?.contents?.find((item: any) => typeof item.text === "string")?.text;
           if (!textValue) return json({ error: "MCP dashboard resource returned no readable content." }, 502);
           let dashboard: unknown;
           try { dashboard = JSON.parse(textValue); } catch { return json({ error: "MCP dashboard resource is not valid JSON." }, 502); }
-          return json({ dashboard, source: "IM_THE_CEO_MCP", fetchedAt: new Date().toISOString(), reviewEvidence: "Only source-provided metadata is recognized; dashboard does not create approvals." });
+          return json({ dashboard, source: "IM_THE_CEO_MCP", fetchedAt: new Date().toISOString(), authenticatedAs: claims.email, reviewEvidence: "Only source-provided metadata is recognized; dashboard does not create approvals." });
+        }
+        if (url.pathname === "/api/resources" && request.method === "GET") {
+          return json({ resources: await mcpRequest(env, "resources/list"), source: "IM_THE_CEO_MCP" });
+        }
+        if (url.pathname === "/api/resource" && request.method === "GET") {
+          const uri = url.searchParams.get("uri");
+          if (!uri || !uri.startsWith("mcp://")) return json({ error: "A valid MCP resource URI is required." }, 400);
+          const result = await mcpRequest(env, "resources/read", { uri });
+          const contents = Array.isArray(result?.contents) ? result.contents : [];
+          const resource = contents.map((item: any) => {
+            if (typeof item.text !== "string") return item;
+            try { return { ...item, data: JSON.parse(item.text), text: undefined }; } catch { return item; }
+          });
+          return json({ resource, source: "IM_THE_CEO_MCP", fetchedAt: new Date().toISOString() });
+        }
+        if (url.pathname === "/api/tools" && request.method === "GET") {
+          return json({ tools: await mcpRequest(env, "tools/list"), source: "IM_THE_CEO_MCP" });
+        }
+        if (url.pathname === "/api/tool" && request.method === "POST") {
+          const raw = await request.text();
+          if (raw.length > 16000) return json({ error: "Request body too large." }, 413);
+          let body: { name?: string; arguments?: Record<string, unknown> };
+          try { body = JSON.parse(raw); } catch { return json({ error: "Invalid JSON request." }, 400); }
+          const readOnlyAllowlist = new Set(["get_ceo_dashboard", "get_company_policy_stack", "check_approval_required"]);
+          if (!body.name || !readOnlyAllowlist.has(body.name)) return json({ error: "Tool not permitted through this dashboard API. Only approved read-only tools are enabled." }, 403);
+          const result = await mcpRequest(env, "tools/call", { name: body.name, arguments: body.arguments || {} });
+          return json({ result, source: "IM_THE_CEO_MCP", invokedBy: claims.email, tool: body.name });
         }
         return json({ error: "Not found." }, 404);
       } catch (error) {
