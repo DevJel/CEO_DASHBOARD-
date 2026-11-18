@@ -62,7 +62,9 @@ The dashboard is prepared to display source-provided GM and Work Quality Checker
 
 The current MCP main branch must be checked for the actual runtime review-gate implementation before this is called production-ready. A policy document or dashboard badge is not enforcement.
 
-## Develop and deploy
+## Validate and deploy
+
+GitHub Actions validates the Worker on pull requests and pushes to `main` using `npm run typecheck`. A manual `workflow_dispatch` deploy is available after merge. It requires the repository secret `CLOUDFLARE_API_TOKEN` with Workers Scripts edit permission scoped to the Projects & Works account. The Worker deploy target is pinned in `wrangler.jsonc`.
 
 ```bash
 npm install
@@ -71,8 +73,10 @@ npm run dev
 npm run deploy
 ```
 
+The Cloudflare API direct-upload attempt was intentionally not used because the source is TypeScript and must be bundled by Wrangler. The Worker is not yet deployed.
+
 Create a Cloudflare Access self-hosted application for the Worker hostname before exposing it publicly. Configure CEO-only identity policy and MFA. Add the four secrets above after the MCP HTTP endpoint and client credential exist.
 
 ## Status
 
-Initial dashboard Worker foundation. The MCP HTTP transport, client credential issuance, persistent dashboard features, runtime GM/WQC enforcement, and end-to-end tests remain prerequisites for production readiness.
+Dashboard Worker foundation is in a draft PR and not deployed. The MCP HTTP transport, dashboard client credential issuance, Access application and policy, Worker secrets, runtime GM/WQC enforcement, and end-to-end tests remain prerequisites for production readiness.
