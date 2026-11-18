@@ -9,6 +9,7 @@ interface Env {
 interface AccessClaims { aud?: string[]; exp?: number; iss?: string; email?: string; sub?: string; }
 interface McpEnvelope { jsonrpc: string; id?: number; method?: string; params?: Record<string, unknown>; result?: any; error?: { code: number; message: string }; }
 const encoder = new TextEncoder();
+const asArrayBuffer = (bytes: Uint8Array): ArrayBuffer => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
 const keyCache = new Map<string, CryptoKey>();
 
 function json(data: unknown, status = 200): Response {
@@ -39,7 +40,7 @@ async function verifyAccess(request: Request, env: Env): Promise<AccessClaims> {
     key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
     keyCache.set(header.kid, key);
   }
-  const valid = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, b64url(parts[2]), encoder.encode(`${parts[0]}.${parts[1]}`));
+  const valid = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, asArrayBuffer(b64url(parts[2])), asArrayBuffer(encoder.encode(`${parts[0]}.${parts[1]}`)));
   if (!valid) throw new Error("Access assertion signature is invalid.");
   const allowed = (env.CEO_EMAILS || "").split(",").map(v => v.trim().toLowerCase()).filter(Boolean);
   if (allowed.length && (!claims.email || !allowed.includes(claims.email.toLowerCase()))) throw new Error("This identity is not authorized for the CEO dashboard.");
@@ -60,7 +61,7 @@ async function mcpRequest(env: Env, method: string, params?: Record<string, unkn
   if (initType.includes("application/json")) initBody = await init.text();
   else if (initType.includes("text/event-stream")) initBody = await init.text();
   if (initBody.includes('"error"')) throw new Error("MCP initialization returned a protocol error.");
-  const sessionHeaders = sessionId ? { "mcp-session-id": sessionId, "mcp-protocol-version": "2025-03-26" } : { "mcp-protocol-version": "2025-03-26" };
+  const sessionHeaders: Record<string, string> = sessionId ? { "mcp-session-id": sessionId, "mcp-protocol-version": "2025-03-26" } : { "mcp-protocol-version": "2025-03-26" };
   const initialized = await post({ jsonrpc: "2.0", method: "notifications/initialized" }, sessionHeaders);
   if (!initialized.ok && initialized.status !== 202) throw new Error("MCP session initialization notification failed.");
   const response = await post({ jsonrpc: "2.0", id: 2, method, params: params || {} }, sessionHeaders);
