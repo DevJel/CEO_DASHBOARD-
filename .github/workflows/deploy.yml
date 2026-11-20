@@ -40,18 +40,18 @@ jobs:
 
       - name: Verify release configuration
         env:
-          ACCESS_TEAM_DOMAIN: ${{ vars.ACCESS_TEAM_DOMAIN }}
-          ACCESS_AUD: ${{ vars.ACCESS_AUD }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
-          test -n "$ACCESS_TEAM_DOMAIN" || (echo "Missing production variable ACCESS_TEAM_DOMAIN"; exit 1)
-          test -n "$ACCESS_AUD" || (echo "Missing production variable ACCESS_AUD"; exit 1)
+          ACCESS_TEAM_DOMAIN="$(node -p 'JSON.parse(require("fs").readFileSync("wrangler.jsonc","utf8")).vars.ACCESS_TEAM_DOMAIN')"
+          ACCESS_AUD="$(node -p 'JSON.parse(require("fs").readFileSync("wrangler.jsonc","utf8")).vars.ACCESS_AUD')"
+          test -n "$ACCESS_TEAM_DOMAIN" || (echo "Missing ACCESS_TEAM_DOMAIN in wrangler.jsonc"; exit 1)
+          test -n "$ACCESS_AUD" || (echo "Missing ACCESS_AUD in wrangler.jsonc"; exit 1)
           test -n "$CLOUDFLARE_API_TOKEN" || (echo "Missing CLOUDFLARE_API_TOKEN"; exit 1)
           curl --fail --silent --show-error https://im-the-ceo-mcp.imtheceomcp.workers.dev/readyz >/dev/null
+          echo "ACCESS_TEAM_DOMAIN=$ACCESS_TEAM_DOMAIN" >> "$GITHUB_ENV"
+          echo "ACCESS_AUD=$ACCESS_AUD" >> "$GITHUB_ENV"
 
       - name: Deploy to the dedicated CEO Cloudflare account
         run: npx wrangler deploy --var ACCESS_TEAM_DOMAIN:"$ACCESS_TEAM_DOMAIN" --var ACCESS_AUD:"$ACCESS_AUD"
         env:
-          ACCESS_TEAM_DOMAIN: ${{ vars.ACCESS_TEAM_DOMAIN }}
-          ACCESS_AUD: ${{ vars.ACCESS_AUD }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
