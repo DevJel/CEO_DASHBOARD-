@@ -1011,7 +1011,7 @@ async function reviewApi(request,env,url) {
     return Response.json({ok:true,status:"awaiting_ceo_approval"});
   }
   if (action === "draft") {
-    if (!roles.includes("gm") && !roles.includes("ceo")) return Response.json({error:"GM or CEO role required to edit the response draft."},{status:403});
+    if (!roles.includes("gm") && !roles.includes("auditor") && !roles.includes("ceo")) return Response.json({error:"GM, Auditor or CEO role required to edit the response draft."},{status:403});
     const draft = String(payload.draft||"").trim().slice(0,6000);
     if (!draft) return Response.json({error:"Draft cannot be empty."},{status:400});
     const hash = await sha256Hex(draft);
