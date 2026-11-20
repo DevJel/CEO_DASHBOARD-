@@ -21,9 +21,11 @@ The dashboard never connects directly to Turso. Browser code receives neither MC
 
 ## Cloudflare account and bindings
 
-Both Workers target the dedicated **IM THE CEO MCP** Cloudflare account `c4fb0f1a45448747477cfc2749ab22ab`. The dashboard Worker is named `ceo-dashboard`; the backend Worker is `im-the-ceo-mcp`.
+The CEO Dashboard Worker (`ceo-dashboard`) and the MCP backend (`im-the-ceo-mcp`) remain in the dedicated **IM THE CEO MCP** Cloudflare account `c4fb0f1a45448747477cfc2749ab22ab`.
 
-The dashboard uses Cloudflare Secrets Store bindings:
+The dedicated email handler runs separately in the **Jelvan - Business - Operava** Cloudflare account `d33b1b4666f334f763903c86728a3e74` because the `operavaglobal.com` Email Routing zone is owned there. Its Cloudflare slug is `ceo-dashboard-emailhandlers-worker`; its logical service identifier is `CEO_DASHBOARD_EMAILHANDLERS_WORKER`. It binds the existing Operava Secret Store SMTP values `SES_SMTP_HOST`, `SES_SMTP_PORT`, `SES_SMTP_REGION`, `SES_SMTP_USERNAME` and `SES_SMTP_PASSWORD`. It does not copy credential values into the CEO Dashboard or MCP account.
+
+The CEO Dashboard Worker uses Cloudflare Secrets Store bindings:
 
 | Worker binding | Secrets Store secret | Purpose |
 |---|---|---|
