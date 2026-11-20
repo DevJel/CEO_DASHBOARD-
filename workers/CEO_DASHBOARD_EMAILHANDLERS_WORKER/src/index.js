@@ -379,7 +379,7 @@ async function smtpSend(env, to, from, subject, text, options = {}) {
     await command("RCPT TO:<" + to + ">", 250);
     await command("DATA", 354);
     const messageId = "<" + crypto.randomUUID() + "@operavaglobal.com>";
-    const html = renderOperavaEmail({bodyText:text,caseId:options.caseId||"",senderName:options.fromName||"OPERAVA GLOBAL",senderEmail:from,preheader:options.preheader||subject,assetBaseUrl:env.EMAIL_PUBLIC_BASE_URL});
+    const html = renderOperavaEmail({bodyText:text,caseId:options.caseId||"",senderName:options.fromName||"OPERAVA GLOBAL",senderEmail:from,preheader:options.preheader||subject,assetBaseUrl:env.EMAIL_ASSET_BASE_URL||"https://media.operavaglobal.com"});
     const mime = [
       "From: =?UTF-8?B?" + base64(String(options.fromName||"OPERAVA GLOBAL").replace(/[\r\n]/g," ").slice(0,120)) + "?= <" + from + ">",
       "To: <" + to + ">",
