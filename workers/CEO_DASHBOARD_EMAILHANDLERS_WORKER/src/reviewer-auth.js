@@ -34,10 +34,18 @@ export async function requireReviewer(request, env, allowedRoles = []) {
   if (!auth.startsWith("Bearer ")) return { ok: false, status: 401, error: "Authentication required." };
   try {
     const identity = await verifyAccessJwt(auth.slice(7), env);
-    const raw = await env.EMAIL_REVIEWER_MAP?.get();
-    if (!raw) return { ok: false, status: 503, error: "Reviewer role directory is not configured." };
-    const directory = JSON.parse(raw);
-    const roles = Array.isArray(directory[identity.email]) ? directory[identity.email] : [];
+    let directory = {};
+    try {
+      const raw = await env.EMAIL_REVIEWER_MAP?.get();
+      if (raw) directory = JSON.parse(raw);
+    } catch {
+      // A missing reviewer map must not prevent the explicitly configured CEO fallback.
+    }
+    let roles = Array.isArray(directory[identity.email]) ? directory[identity.email] : [];
+    if (!roles.length) {
+      const adminEmail = await env.ADMIN_EMAIL?.get?.().catch(() => "");
+      if (adminEmail && identity.email === adminEmail.trim().toLowerCase()) roles = ["ceo"];
+    }
     if (!roles.some(role => allowedRoles.includes(role))) return { ok: false, status: 403, error: "This reviewer is not authorized for this action." };
     return { ok: true, identity, roles };
   } catch {
