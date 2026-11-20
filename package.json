@@ -7,7 +7,7 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit",
-    "test": "tsc src/departments/email-handling/policy.ts src/departments/email-handling/router.ts --target ES2022 --module ESNext --moduleResolution Bundler --outDir .test-build --skipLibCheck && node --test tests/email-handling-policy.test.mjs tests/email-routing.test.mjs && node --test tests/email-ai-review.test.mjs tests/turso-db.test.mjs && node --test tests/email-template.test.mjs"
+    "test": "tsc src/departments/email-handling/policy.ts src/departments/email-handling/router.ts --target ES2022 --module ESNext --moduleResolution Bundler --outDir .test-build --skipLibCheck && node --test tests/email-handling-policy.test.mjs tests/email-routing.test.mjs && node --test tests/email-ai-review.test.mjs tests/turso-db.test.mjs && node --test tests/email-template.test.mjs tests/email-mcp-config.test.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261117.1",
