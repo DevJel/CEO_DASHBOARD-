@@ -66,7 +66,7 @@ The database and migration tables are already present in Turso. CI includes Turs
 2. GET /readyz and require HTTP 200 with databaseProvider=turso.
 3. Send a harmless test email to hello@testing.operavaglobal.com.
 4. Confirm one idempotent case, a readable ticket number and an immediate branded acknowledgement.
-5. Confirm department routing and AI evaluation are queued immediately; verify stalled queued/MCP/AI cases are automatically requeued by the five-minute scheduled recovery task.
+5. Confirm department routing and AI evaluation are queued immediately; verify stalled queued/MCP/AI cases and approved sends are automatically requeued by the five-minute scheduled recovery task when no SMTP attempt has begun.
 6. Confirm the substantive reply cannot be scheduled earlier than five minutes after receipt; after approval, verify due time is max(receipt + 5 minutes, approval + 4 minutes).
 7. Verify either GM or Auditor approval satisfies the executive review gate, while mandatory HR/Compliance/Finance approvals remain enforced for sensitive case types.
 8. Confirm CEO_MCP department context is retrieved before AI.
