@@ -7,7 +7,7 @@ Dedicated Operava email intake, routing, AI evaluation, departmental coordinatio
 - Test recipient: hello@testing.operavaglobal.com
 - Dedicated database: Turso ceo-dashboard-emailhandlers, primary region aws-ap-southeast-2
 - R2: text quarantine and generated PDF documents
-- Queue: independent 8–18 minute per-message minimum delay
+- Queue: immediate AI/reviewer evaluation; approved substantive replies scheduled no earlier than five minutes after receipt and at least four minutes after approval
 - AI: Workers AI evaluation only; it cannot approve or send
 - Department coordination: authenticated CEO_MCP context endpoint; no CEO private memory
 - GM reviews first; unresolved/unavailable GM reviews escalate to CEO Dashboard
@@ -37,12 +37,15 @@ These are virtual service personas, not claims that an AI is a human employee or
 3. Irrelevant marketing and high-confidence spam are rejected without content retention.
 4. Business email is classified, assigned to every relevant department and recorded as an idempotent case.
 5. Unscanned attachment bytes are not stored or sent to AI.
-6. Each accepted case receives its own cryptographically randomized 8–18 minute minimum delay from receipt.
+6. Each accepted case receives a ticket number and an immediate branded HTML acknowledgement using the mandatory Operava email shell. The acknowledgement names the routed specialist team and does not wait for AI or reviewer approval.
+7. Department routing and AI evaluation are queued immediately after acknowledgement. AI remains evaluation/draft-only and cannot approve or send.
+8. A substantive reply is never sent earlier than five minutes after the original receipt. After approval, it is scheduled for the later of (a) five minutes after receipt or (b) four minutes after approval. For example, approval two minutes after receipt schedules sending at minute six.
+9. GM or Auditor approval satisfies the executive review gate. Existing mandatory HR/Compliance/Finance checks remain in force for sensitive categories; CEO escalation remains available when GM is unavailable.
 7. The Worker retrieves limited operating context from CEO_MCP. If MCP is unavailable, the case is held.
 8. AI receives redacted content and safe seven-day sender/thread context. It produces a summary, risk, missing checks, recommendation and draft only.
-9. GM reviews first. Required department approvals are bound to the exact draft hash. If GM cannot handle the case or the SLA expires, it escalates to CEO.
-10. SES delivery occurs only after all approvals and the delay gate. Reply headers preserve the email thread.
-11. A redacted summary expires after seven days. Exact-thread context is preferred; a related older enquiry remains separate context and is never merged into the current case.
+10. GM or Auditor approval is bound to the exact draft hash. Mandatory category-specific approvals remain required where privacy, compliance, applicant or financial controls demand them. If GM cannot handle the case or the SLA expires, it escalates to CEO.
+11. SES delivery occurs only after the reviewer gate, any mandatory category-specific approvals and the persisted timing gate. Queue retries recheck the due time before sending. Reply headers preserve the email thread.
+12. A redacted summary expires after seven days. Exact-thread context is preferred; a related older enquiry remains separate context and is never merged into the current case.
 
 ## Privacy
 
