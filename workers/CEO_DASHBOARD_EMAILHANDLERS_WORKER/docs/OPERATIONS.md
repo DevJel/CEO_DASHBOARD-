@@ -56,6 +56,7 @@ Apply in order to the dedicated Turso database:
 5. 0005_turso_memory_personas_campaigns_documents.sql — seven-day memory, personas, templates, campaigns and PDF records.
 6. 0006_encrypted_contacts_campaign_recipients.sql — encrypted contacts and campaign recipient ledger.
 7. 0007_thread_replies_and_unsubscribe.sql — reply threading and unsubscribe support.
+8. 0008_encrypted_case_senders.sql — encrypted sender addresses and masked reviewer display.
 
 The database and migration tables are already present in Turso. CI includes Turso adapter tests.
 
