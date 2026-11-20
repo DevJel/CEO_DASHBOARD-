@@ -23,6 +23,10 @@
     {
       "binding": "EMAIL_RAW",
       "bucket_name": "ceo-dashboard-email-handlers-test"
+    },
+    {
+      "binding": "EMAIL_DOCUMENTS",
+      "bucket_name": "ceo-dashboard-email-documents-test"
     }
   ],
   "queues": {
