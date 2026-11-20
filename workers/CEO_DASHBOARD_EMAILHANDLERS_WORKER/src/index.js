@@ -1,5 +1,6 @@
 import { connect } from "cloudflare:sockets";
 import { tursoDb } from "./turso-db.js";
+import { createUnsignedPdf } from "./pdf-document.js";
 import { evaluateEmail, sha256Hex } from "./ai-review.js";
 import { requireReviewer } from "./reviewer-auth.js";
 
@@ -588,12 +589,21 @@ async function handleQueued(batch, env) {
 async function reviewApi(request,env,url) {
   const path = url.pathname;
   const isQueue = path === "/api/review-queue";
-  const caseMatch = path.match(/^\/api\/cases\/([a-f0-9-]+)(?:\/(approve|gm-unavailable|ai-evaluate|draft|verify-contact|verify-evidence))?$/i);
+  const caseMatch = path.match(/^\/api\/cases\/([a-f0-9-]+)(?:\/(approve|gm-unavailable|ai-evaluate|draft|verify-contact|verify-evidence|document))?$/i);
   const allowed = ["gm","ceo","hr","compliance","finance","sales","support","marketing","operations","engineering","legal","analytics"];
   const auth = await requireReviewer(request,env,allowed);
   if (!auth.ok) return Response.json({error:auth.error},{status:auth.status});
   const actor = auth.identity.email;
   const roles = auth.roles;
+  const documentDownload = path.match(/^\\/api\\/documents\\/(OPV-[A-Z0-9-]+)\\.pdf$/);
+  if (request.method === "GET" && documentDownload) {
+    if (!roles.some(role=>["hr","compliance","gm","ceo"].includes(role))) return Response.json({error:"Document access is restricted."},{status:403});
+    const record = await emailDb(env).prepare("SELECT object_key,reference_number FROM email_generated_documents WHERE reference_number=? AND status='valid'").bind(documentDownload[1]).first();
+    if (!record) return Response.json({error:"Document not found."},{status:404});
+    const object = await env.EMAIL_DOCUMENTS.get(record.object_key);
+    if (!object) return Response.json({error:"Document content is unavailable."},{status:404});
+    return new Response(object.body,{headers:{"content-type":"application/pdf","content-disposition":"attachment; filename=\\""+record.reference_number+".pdf\\"","cache-control":"private, no-store","x-content-type-options":"nosniff"}});
+  }
   if (request.method === "GET" && isQueue) {
     const statuses = url.searchParams.get("status") === "all" ? "1=1" : "status IN ('queued','awaiting_gm_approval','awaiting_ceo_approval','awaiting_mcp_connection','awaiting_ai_review','approved_pending_send','delivery_reconciliation')";
     const roleDepartment = {hr:"hr",compliance:"compliance",finance:"finance",sales:"sales",support:"support",marketing:"marketing",operations:"operations",engineering:"engineering",legal:"legal",analytics:"analytics"};
@@ -647,6 +657,32 @@ async function reviewApi(request,env,url) {
   }
   if (request.method !== "POST") return Response.json({error:"Method not allowed."},{status:405});
   const payload = await request.json().catch(()=>({}));
+  if (action === "document") {
+    if (!roles.some(role=>["hr","compliance","gm","ceo"].includes(role))) return Response.json({error:"HR, Compliance, GM or CEO role required."},{status:403});
+    if (row.status !== "responded") return Response.json({error:"A document can be generated only after the case response and required approvals are complete."},{status:409});
+    const approvalRows = await emailDb(env).prepare("SELECT approval_type,decision,content_sha256 FROM email_approvals WHERE case_id=? AND content_sha256=?").bind(caseId,row.response_content_sha256||"").all();
+    const approved = new Set((approvalRows.results||[]).filter(x=>x.decision==="approved").map(x=>x.approval_type));
+    const required = ["gm",...requiredApprovalTypes(row.category)];
+    if (!required.every(type=>approved.has(type)) && !approved.has("ceo")) return Response.json({error:"Required approvals for the exact response version are missing."},{status:409});
+    const title = String(payload.title||"Operava Global Correspondence").slice(0,120);
+    const body = String(payload.body||"").trim().slice(0,12000);
+    if (!body || /\\b(?:otp|one[- ]time code|password|passcode|banking password|card security code)\\b/i.test(body)) return Response.json({error:"Provide document text without credentials or authentication secrets."},{status:400});
+    const at = new Date().toISOString();
+    const referenceNumber = "OPV-"+at.slice(0,10).replace(/-/g,"")+"-"+crypto.getRandomValues(new Uint32Array(1))[0].toString(36).toUpperCase().slice(0,6).padStart(6,"0");
+    const tokenBytes = crypto.getRandomValues(new Uint8Array(24));
+    const token = base64Bytes(tokenBytes).replace(/=/g,"").replace(/\\+/g,"-").replace(/\\//g,"_");
+    const verifyUrl = new URL("/verify/"+token,request.url).toString();
+    const expiresAt = payload.expiresInDays ? new Date(Date.now()+Math.min(365,Math.max(1,Number(payload.expiresInDays)))*86400000).toISOString() : null;
+    const pdf = createUnsignedPdf({title,referenceNumber,issuedAt:at,body,verifyUrl});
+    const digest = await crypto.subtle.digest("SHA-256",pdf);
+    const contentHash = [...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,"0")).join("");
+    const objectKey = "documents/"+referenceNumber+".pdf";
+    await env.EMAIL_DOCUMENTS.put(objectKey,pdf,{httpMetadata:{contentType:"application/pdf",cacheControl:"private, no-store"},customMetadata:{referenceNumber,contentHash,signatureStatus:"unsigned"}});
+    await emailDb(env).prepare("INSERT INTO email_generated_documents (document_id,reference_number,document_type,subject_hash,content_sha256,object_key,verification_token_hash,issued_at,expires_at,created_by,signature_status,status) VALUES (?,?,?,?,?,?,?,?,?,?,'unsigned','valid')")
+      .bind(crypto.randomUUID(),referenceNumber,String(payload.documentType||row.category).slice(0,80),row.sender_hash,contentHash,objectKey,await sha256Hex(token),at,expiresAt,actor).run();
+    await audit(env,caseId,"email.unsigned_pdf_document_created",{referenceNumber,documentType:String(payload.documentType||row.category).slice(0,80),contentHash,signatureStatus:"unsigned"});
+    return Response.json({ok:true,referenceNumber,contentHash,signatureStatus:"unsigned",verificationUrl:verifyUrl,downloadUrl:"/api/documents/"+referenceNumber+".pdf"});
+  }
   if (action === "gm-unavailable") {
     if (!roles.includes("gm") && !roles.includes("ceo")) return Response.json({error:"GM or CEO role required."},{status:403});
     const reason = String(payload.reason||"General Manager is unable to handle this case.").slice(0,500);
@@ -771,6 +807,16 @@ async function escalateStaleReviews(env) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (request.method === "GET" && /^\\/verify\\/[A-Za-z0-9_-]{20,80}$/.test(url.pathname)) {
+      try {
+        const token=url.pathname.split("/").pop();
+        const tokenHash=await sha256Hex(token);
+        const record=await emailDb(env).prepare("SELECT reference_number,document_type,issued_at,expires_at,status,signature_status FROM email_generated_documents WHERE verification_token_hash=?").bind(tokenHash).first();
+        if(!record) return Response.json({valid:false,status:"not_found"},{status:404,headers:{"cache-control":"no-store"}});
+        const expired=record.expires_at && new Date(record.expires_at).getTime()<Date.now();
+        return Response.json({valid:record.status==="valid"&&!expired,referenceNumber:record.reference_number,documentType:record.document_type,issuedAt:record.issued_at,signatureStatus:"unsigned",status:expired?"expired":record.status},{headers:{"cache-control":"no-store","x-content-type-options":"nosniff"}});
+      } catch { return Response.json({valid:false,status:"verification_unavailable"},{status:503}); }
+    }
     if (request.method === "GET" && url.pathname === "/healthz") return Response.json({ ok: true, worker: "CEO_DASHBOARD_EMAILHANDLERS_WORKER", mode: "test", mcpConfigured: Boolean(env.MCP_URL && env.MCP_TOKEN), aiConfigured: Boolean(env.AI) });
     if (request.method === "GET" && url.pathname === "/readyz") {
       const [db, queue, smtp, reviewerMap, otpForwardTo, hashPepper, contactEncryptionKey, mcpToken] = await Promise.all([
