@@ -46,10 +46,11 @@ export function renderOperavaEmail({
   closingMessage = "Thank you for contacting Operava Global. Please reply to this email if you need further assistance.",
   signOff = "Kind regards,",
   date = new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "long", year: "numeric", timeZone: "Asia/Manila" }).format(new Date()),
-  footerNotice = "This message may contain information intended only for its recipient."
+  footerNotice = "This message may contain information intended only for its recipient.",
+  assetBaseUrl = "https://ceo-dashboard-emailhandlers-worker.jelvan-business-operava.workers.dev"
 } = {}) {
   const department = resolveDepartment(senderEmail, senderName);
-  const signatureImage = "https://raw.githubusercontent.com/DevJel/CEO_DASHBOARD-/main/src/brand/" + encodeURIComponent(department.image);
+  const signatureImage = String(assetBaseUrl || "").replace(/\/+$/, "") + "/brand/" + encodeURIComponent(department.image);
   const signatureHtml = '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:20px;border-top:1px solid #E4D8FF;"><tr><td width="104" valign="middle" style="padding:16px 16px 0 0;"><img src="' + signatureImage + '" width="88" height="88" alt="' + escapeHtml(department.persona) + '" style="display:block;width:88px;height:88px;border-radius:50%;border:3px solid #E9DEFF;object-fit:cover;"></td><td valign="middle" style="padding-top:16px;font-family:Inter,Segoe UI,Helvetica,Arial,sans-serif;"><div style="font-size:14px;line-height:22px;font-weight:700;color:#1B1B21;">' + escapeHtml(signOff) + '</div><div style="font-size:15px;line-height:22px;font-weight:900;letter-spacing:.3px;color:#7C3AED;padding-top:3px;">' + escapeHtml(String(senderName || (department.persona + " FROM OPERAVA")).toUpperCase()) + '</div><div style="font-size:12px;line-height:19px;color:#6E6884;padding-top:2px;">' + escapeHtml(department.role) + ' · OPERAVA Global Solutions</div><div style="font-size:12px;line-height:19px;padding-top:3px;"><a href="mailto:' + escapeHtml(department.email) + '" style="color:#7C3AED;text-decoration:none;">' + escapeHtml(department.email) + '</a></div><div style="font-size:11px;line-height:17px;color:#8C84A6;padding-top:2px;"><a href="https://www.operavaglobal.com" style="color:#8C84A6;text-decoration:none;">www.operavaglobal.com</a></div></td></tr></table>';
   const replacements = {
     "{{EMAIL_TITLE}}": "OPERAVA " + department.name + " — Official Correspondence",
