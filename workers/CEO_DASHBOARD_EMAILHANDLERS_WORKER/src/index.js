@@ -355,7 +355,7 @@ async function handleInbound(message, env) {
     await env.EMAIL_DB.prepare("UPDATE email_ingress_receipts SET status='persisted',case_id=? WHERE provider_message_id=?").bind(id,providerId).run();
     await audit(env,id,"email.accepted",{category:decision.category,departments:decision.departments,priority:decision.priority,responseDelayMinutes:delay,attachmentDetected:hasAttachment,attachmentContentStored:false,identityCheckStatus});
     for (const department of decision.departments) {
-      await env.EMAIL_DB.prepare("INSERT INTO email_case_assignments (id,case_id,department,assignment_status,assigned_at) VALUES (?,?,?,'pending',?)")
+      await env.EMAIL_DB.prepare("INSERT INTO email_case_assignments (id,case_id,department,assignment_status,assigned_at) VALUES (?,?,?,'provisional',?)")
         .bind(crypto.randomUUID(),id,department,receivedAt).run();
     }
     await audit(env,id,"email.queued_for_ai_evaluation_and_human_approval",{reason:"all_business_email_requires_review",responseDelayMinutes:delay});
@@ -401,19 +401,29 @@ async function evaluateCase(caseId, env) {
   const body = bodyText(parsed.body, parsed.headers);
   const fallbackDraft = responseText(row.category,"",mcp.contexts);
   const ai = await evaluateEmail(env,{
-    category:row.category,priority:row.priority,departments,
+    category:row.category,priority:row.priority,departments,departmentContext:mcp.contexts,
     subject:row.subject,bodyText:body,fallbackDraft,
     forceHumanReview:true
   });
   const evaluation = ai.evaluation;
   const at = new Date().toISOString();
-  const draft = evaluation.draft_reply || fallbackDraft;
+  const finalDepartments = [...new Set([...departments,...(evaluation.suggested_departments||[])])].filter(x=>["finance","hr","sales","marketing","engineering","operations","support","analytics","legal","compliance"].includes(x));
+  await env.EMAIL_DB.prepare("UPDATE email_cases SET departments_json=? WHERE id=?").bind(JSON.stringify(finalDepartments),caseId).run();
+  await env.EMAIL_DB.prepare("UPDATE email_case_assignments SET assignment_status='pending' WHERE case_id=? AND assignment_status='provisional'").bind(caseId).run();
+  for (const department of finalDepartments) {
+    const exists = await env.EMAIL_DB.prepare("SELECT id FROM email_case_assignments WHERE case_id=? AND department=?").bind(caseId,department).first();
+    if (!exists) await env.EMAIL_DB.prepare("INSERT INTO email_case_assignments (id,case_id,department,assignment_status,assigned_at) VALUES (?,?,?,'pending',?)").bind(crypto.randomUUID(),caseId,department,at).run();
+  }
+  const coordinated = await getMcpContext(env,finalDepartments,row.category);
+  if (!coordinated.connected) throw new Error("CEO_MCP department coordination failed; draft held.");
+  const draft = evaluation.draft_reply || responseText(row.category,"",coordinated.contexts);
   const draftHash = await sha256Hex(draft);
   await env.EMAIL_DB.prepare("INSERT INTO email_ai_evaluations (id,case_id,model,evaluation_status,summary,intent,risk,risk_flags_json,missing_verifications_json,suggested_departments_json,recommended_next_step,draft_reply,confidence,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
     .bind(crypto.randomUUID(),caseId,"@cf/meta/llama-3.1-8b-instruct",ai.status,evaluation.summary,evaluation.intent,evaluation.risk,JSON.stringify(evaluation.risk_flags),JSON.stringify(evaluation.missing_verifications),JSON.stringify(evaluation.suggested_departments),evaluation.recommended_next_step,draft,evaluation.confidence,at).run();
   await env.EMAIL_DB.prepare("UPDATE email_cases SET status='awaiting_gm_approval',ai_status=?,ai_risk=?,ai_summary=?,ai_next_step=?,response_draft=?,response_subject=?,response_content_sha256=?,requires_human_review=1,human_approval_status='pending',updated_at=? WHERE id=?")
     .bind(ai.status,evaluation.risk,evaluation.summary,evaluation.recommended_next_step,draft,"Re: "+(row.subject||"Your message to Operava Global"),draftHash,at,caseId).run();
-  await audit(env,caseId,"email.ai_evaluation_completed",{status:ai.status,risk:evaluation.risk,intent:evaluation.intent,confidence:evaluation.confidence,riskFlags:evaluation.risk_flags,missingVerifications:evaluation.missing_verifications,departmentContextCount:mcp.contexts.length});
+  await audit(env,caseId,"email.ai_evaluation_completed",{status:ai.status,risk:evaluation.risk,intent:evaluation.intent,confidence:evaluation.confidence,riskFlags:evaluation.risk_flags,missingVerifications:evaluation.missing_verifications,departmentContextCount:coordinated.contexts.length});
+  await audit(env,caseId,"email.department_coordination_plan_created",{departments:finalDepartments,createdAfterAiEvaluation:true});
   await audit(env,caseId,"email.awaiting_general_manager_approval",{requiredApprovals:requiredApprovalTypes(row.category)});
 }
 async function sendApprovedCase(caseId,env,message) {
@@ -432,13 +442,30 @@ async function sendApprovedCase(caseId,env,message) {
   const mcp = await getMcpContext(env,departments,row.category);
   if (!mcp.connected) throw new Error("CEO_MCP is not connected; send blocked.");
   const from = DEPARTMENT_SENDERS[row.category] || DEPARTMENT_SENDERS.general;
-  const delivery = await env.EMAIL_DB.prepare("SELECT id FROM email_delivery_attempts WHERE idempotency_key=?").bind("case:"+caseId).first();
-  if (delivery?.id) { message.ack(); return; }
-  const messageId = await smtpSend(env,row.sender,from,row.response_subject||("Re: "+row.subject),row.response_draft);
+  const delivery = await env.EMAIL_DB.prepare("SELECT id,status FROM email_delivery_attempts WHERE idempotency_key=?").bind("case:"+caseId).first();
+  if (delivery?.status === "sent") { message.ack(); return; }
+  if (delivery?.status) {
+    const at = new Date().toISOString();
+    await env.EMAIL_DB.prepare("UPDATE email_cases SET status='delivery_reconciliation',last_error_code='smtp_outcome_requires_manual_reconciliation',updated_at=? WHERE id=?").bind(at,caseId).run();
+    await audit(env,caseId,"email.delivery_held_for_manual_reconciliation",{previousAttemptStatus:delivery.status});
+    message.ack(); return;
+  }
   const at = new Date().toISOString();
-  await env.EMAIL_DB.prepare("INSERT INTO email_delivery_attempts (id,case_id,idempotency_key,provider,status,attempted_at,provider_message_id) VALUES (?,?,?,?,?,?,?)")
-    .bind(crypto.randomUUID(),caseId,"case:"+caseId,"aws-ses-smtp","sent",at,messageId).run();
-  await env.EMAIL_DB.prepare("UPDATE email_cases SET status='responded',updated_at=? WHERE id=?").bind(at,caseId).run();
+  const attemptId = crypto.randomUUID();
+  await env.EMAIL_DB.prepare("INSERT INTO email_delivery_attempts (id,case_id,idempotency_key,provider,status,attempted_at) VALUES (?,?,?,?,?,?)")
+    .bind(attemptId,caseId,"case:"+caseId,"aws-ses-smtp","attempting",at).run();
+  let messageId;
+  try {
+    messageId = await smtpSend(env,row.sender,from,row.response_subject||("Re: "+row.subject),row.response_draft);
+  } catch (error) {
+    const failedAt = new Date().toISOString();
+    await env.EMAIL_DB.prepare("UPDATE email_delivery_attempts SET status='outcome_unknown',error_code='smtp_outcome_unknown' WHERE id=?").bind(attemptId).run();
+    await env.EMAIL_DB.prepare("UPDATE email_cases SET status='delivery_reconciliation',last_error_code='smtp_outcome_unknown',updated_at=? WHERE id=?").bind(failedAt,caseId).run();
+    await audit(env,caseId,"email.delivery_outcome_unknown",{reason:"SMTP did not confirm a definitive result; automatic retry is disabled to prevent duplicate customer messages."});
+    message.ack(); return;
+  }
+  await env.EMAIL_DB.prepare("UPDATE email_delivery_attempts SET status='sent',provider_message_id=? WHERE id=?").bind(messageId,attemptId).run();
+  await env.EMAIL_DB.prepare("UPDATE email_cases SET status='responded',updated_at=? WHERE id=?").bind(new Date().toISOString(),caseId).run();
   await audit(env,caseId,"email.response_sent",{provider:"aws-ses-smtp",from,delayPolicy:"minimum-random-8-to-18-minutes-from-intake",approvedDraftHash:currentHash,departmentCount:departments.length});
   message.ack();
 }
