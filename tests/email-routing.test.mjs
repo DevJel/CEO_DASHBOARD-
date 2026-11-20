@@ -63,3 +63,17 @@ test("response delay is independently variable from 8 through 18 minutes", () =>
   assert.equal(chooseResponseDelayMinutes(0.999), 18);
   for (const x of [0.1, 0.2, 0.5, 0.8]) assert.ok(chooseResponseDelayMinutes(x) >= 8 && chooseResponseDelayMinutes(x) <= 18);
 });
+
+
+test("VIP client alias routes to the dedicated VIP coordination group", () => {
+  const result = classifyAndRouteEmail({ to: "client.vip@operavaglobal.com", from: "vip@example.com", subject: "Service request" });
+  assert.equal(result.category, "vip");
+  assert.deepEqual(result.departments, ["sales", "operations", "support"]);
+  assert.equal(result.priority, "high");
+});
+
+test("OTP/security phrase in the message body is treated as sensitive", () => {
+  const result = classifyAndRouteEmail({ to: "hello@operavaglobal.com", from: "security@example.com", subject: "Account notice", bodyText: "Your one-time password is 123456." });
+  assert.equal(result.disposition, "OTP_SECURITY_FORWARD");
+  assert.deepEqual(result.departments, []);
+});
