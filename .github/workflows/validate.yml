@@ -28,3 +28,5 @@ jobs:
         run: npm test
       - name: Wrangler dry-run bundle
         run: npx wrangler deploy --dry-run --outdir=dist
+      - name: Email handler Worker dry-run bundle
+        run: npx wrangler deploy --dry-run --outdir=dist-email --config workers/CEO_DASHBOARD_EMAILHANDLERS_WORKER/wrangler.jsonc
