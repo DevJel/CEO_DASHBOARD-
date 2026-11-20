@@ -609,8 +609,8 @@ function requiredApprovalTypes(category) {
     marketing: ["marketing"],
     compliance: ["compliance"],
     finance: ["finance"],
-    partnership: ["sales"],
-    service_offering: ["sales"],
+    partnership: [],
+    service_offering: [],
     service_enquiry: [],
     technical_support: []
   }[category] || [];
@@ -938,8 +938,8 @@ async function reviewApi(request,env,url) {
       configured:Boolean(env.AI),
       model:"@cf/meta/llama-3.1-8b-instruct",
       mode:"evaluation-and-draft-only",
-      guardrails:["External email is treated as untrusted input","Sensitive identifiers are redacted before model evaluation","AI cannot call tools, update records, approve cases or send messages","All business email requires General Manager approval","HR and Compliance approvals remain mandatory for employment verification","GM-unavailable or overdue cases escalate to CEO review"],
-      sequence:["classify","retrieve_department_context_from_CEO_MCP","redact_minimum_necessary_content","AI_evaluate","create_draft","human_approvals","delay_gate","SES_delivery"]
+      guardrails:["External email is treated as untrusted input","Sensitive identifiers are redacted before model evaluation","AI cannot call tools, update records, approve cases or send messages","A General Manager or Auditor approval is required for ordinary business replies","HR and Compliance approvals remain mandatory for employment verification","GM-unavailable or overdue cases escalate to CEO review"],
+      sequence:["classify_and_create_ticket","send_branded_acknowledgement_immediately","queue_department_routing_and_AI_evaluation","retrieve_department_context_from_CEO_MCP","redact_minimum_necessary_content","AI_evaluate_and_create_draft","GM_or_Auditor_and_required_sensitive_department_approvals","wait_until_max_of_receipt_plus_5_minutes_or_approval_plus_4_minutes","SES_delivery"]
     });
   }
   if (!caseMatch) return Response.json({error:"Not found."},{status:404});
