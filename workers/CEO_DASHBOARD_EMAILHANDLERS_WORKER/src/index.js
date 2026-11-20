@@ -313,6 +313,13 @@ async function handleQueued(batch, env) {
         message.ack(); continue;
       }
       const departments = JSON.parse(row.departments_json || "[]");
+      if (!env.MCP_TOKEN) {
+        const at = new Date().toISOString();
+        await env.EMAIL_DB.prepare("UPDATE email_cases SET status='awaiting_mcp_connection',updated_at=? WHERE id=?").bind(at, caseId).run();
+        await audit(env, caseId, "email.response_held", { reason: "CEO_MCP restricted integration token is not yet configured" });
+        message.ack();
+        continue;
+      }
       const mcp = await getMcpContext(env, departments, row.category);
       if (!mcp.connected) throw new Error("CEO_MCP is not connected; outbound reply held.");
       const response = responseText(row.category, "", mcp.contexts);
