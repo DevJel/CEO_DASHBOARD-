@@ -160,7 +160,12 @@ async function getMcpContext(env, departments, category) {
 function responseText(category, senderName, contexts) {
   const options = RESPONSES[category] || RESPONSES.general;
   const pick = crypto.getRandomValues(new Uint32Array(1))[0] % options.length;
-  const departmentNote = contexts.length ? " Our internal teams are coordinating the appropriate review." : "";
+  const teamNames = contexts.map(item => item.role).filter(Boolean);
+  const departmentNote = teamNames.length > 1
+    ? " Our " + teamNames.slice(0, 4).join(", ") + " teams are coordinating the review so you receive one consistent update."
+    : teamNames.length === 1
+      ? " Our " + teamNames[0] + " team is reviewing the request and will provide the appropriate next step."
+      : "";
   return options[pick] + departmentNote + "\n\nKind regards,\n" + (TEAM[category] || "Customer Solutions") + "\nOperava Global\n" + (DEPARTMENT_SENDERS[category] || DEPARTMENT_SENDERS.general) + "\nwww.operavaglobal.com\n\nThis email and any attachments may contain confidential and privileged information intended solely for the named recipient. Unauthorized use, disclosure, copying, or distribution is prohibited. If you received this communication in error, please notify the sender and delete the message.\n© Operava Global. All Rights Reserved.";
 }
 function htmlEscape(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
@@ -280,6 +285,8 @@ async function handleInbound(message, env) {
     return;
   }
 
+  const duplicate = await env.EMAIL_DB.prepare("SELECT id FROM email_cases WHERE provider_message_id = ?").bind(providerId).first();
+  if (duplicate?.id) return;
   const id = crypto.randomUUID();
   const delay = 8 + crypto.getRandomValues(new Uint32Array(1))[0] % 11;
   const receivedAt = new Date().toISOString();
@@ -289,8 +296,15 @@ async function handleInbound(message, env) {
   const rawKey = "quarantine/" + id + ".eml";
   await env.EMAIL_RAW.put(rawKey, rawBuffer, { httpMetadata: { contentType: "message/rfc822" }, customMetadata: { caseId: id, senderHash, category: decision.category, attachmentDetected: String(hasAttachment) } });
   try {
+    const receipt = await env.EMAIL_DB.prepare("INSERT INTO email_ingress_receipts (provider_message_id,received_at,status,case_id) VALUES (?,?,'accepted',?) ON CONFLICT(provider_message_id) DO NOTHING RETURNING provider_message_id")
+      .bind(providerId, receivedAt, id).first();
+    if (!receipt?.provider_message_id) {
+      await env.EMAIL_RAW.delete(rawKey);
+      return;
+    }
     await env.EMAIL_DB.prepare("INSERT INTO email_cases (id,provider_message_id,sender,recipient,subject,received_at,category,departments_json,priority,disposition,status,raw_object_key,response_due_at,sender_hash,requires_human_review,human_approval_status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
       .bind(id, providerId, from, to, subject.slice(0, 500), receivedAt, decision.category, JSON.stringify(decision.departments), decision.priority, decision.disposition, humanReview ? "awaiting_human_review" : "queued", rawKey, dueAt, senderHash, humanReview ? 1 : 0, humanReview ? "pending" : "not_required", receivedAt, receivedAt).run();
+    await env.EMAIL_DB.prepare("UPDATE email_ingress_receipts SET status='persisted',case_id=? WHERE provider_message_id=?").bind(id, providerId).run();
     await audit(env, id, "email.accepted", { category: decision.category, departments: decision.departments, priority: decision.priority, responseDelayMinutes: delay, humanReview, attachmentDetected: hasAttachment });
     for (const department of decision.departments) {
       await env.EMAIL_DB.prepare("INSERT INTO email_case_assignments (id,case_id,department,assignment_status,assigned_at) VALUES (?,?,?,'pending',?)")
@@ -302,6 +316,7 @@ async function handleInbound(message, env) {
       await env.EMAIL_QUEUE.send({ caseId: id }, { delaySeconds: delay * 60 });
     }
   } catch (error) {
+    await env.EMAIL_DB.prepare("UPDATE email_ingress_receipts SET status='failed' WHERE provider_message_id=?").bind(providerId).run().catch(() => {});
     await env.EMAIL_DB.prepare("INSERT INTO email_dead_letters (id,provider_message_id,failure_stage,error_code,attempts,first_failed_at,last_failed_at) VALUES (?,?,?,'ingress_processing_failed',1,?,?)")
       .bind(crypto.randomUUID(), providerId, "ingress", receivedAt, new Date().toISOString()).run();
     message.setReject("Operava email intake could not safely persist this message. Please retry later.");
