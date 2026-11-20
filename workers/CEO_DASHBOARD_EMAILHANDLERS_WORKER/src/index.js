@@ -465,6 +465,7 @@ async function handleInbound(message, env) {
     if (!otpForwardTo || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(otpForwardTo)) {
       message.setReject("Secure OTP forwarding is not configured. Please retry later or contact the recipient by an approved channel.");
       console.error("OTP message rejected: secure forwarding destination is not configured.");
+      await notifyOps(env,"otp-forwarding","restricted_destination_missing");
       return;
     }
     await message.forward(otpForwardTo);
@@ -1015,7 +1016,7 @@ async function escalateStaleReviews(env) {
 }
 
 async function readiness(env) {
-  const [db, queue, smtp, reviewerMap, otpForwardTo, hashPepper, contactEncryptionKey, mcpToken] = await Promise.all([
+  const [db, queue, smtp, reviewerMap, otpForwardTo, hashPepper, contactEncryptionKey, mcpToken, opsAlertTo] = await Promise.all([
     emailDb(env).prepare("SELECT 1 AS ok").first().then(x => Boolean(x?.ok)).catch(() => false),
     Promise.resolve(Boolean(env.EMAIL_QUEUE)),
     Promise.all([env.SES_SMTP_HOST.get(),env.SES_SMTP_PORT.get(),env.SES_SMTP_REGION.get(),env.SES_SMTP_USERNAME.get(),env.SES_SMTP_PASSWORD.get()]).then(x => x.every(Boolean)).catch(() => false),
@@ -1023,14 +1024,16 @@ async function readiness(env) {
     env.OTP_FORWARD_TO?.get?.().catch(() => "") || Promise.resolve(""),
     env.EMAIL_HASH_PEPPER?.get?.().then(value => Boolean(value && value.length>=32 && !value.startsWith("PENDING_"))).catch(() => false) || Promise.resolve(false),
     env.EMAIL_CONTACT_ENCRYPTION_KEY?.get?.().then(value => { try { return atob(value).length===32; } catch { return false; } }).catch(() => false) || Promise.resolve(false),
-    env.MCP_TOKEN?.get?.().catch(() => "") || Promise.resolve("")
+    env.MCP_TOKEN?.get?.().catch(() => "") || Promise.resolve(""),
+    env.EMAIL_OPS_ALERT_TO?.get?.().catch(() => "") || Promise.resolve("")
   ]);
   const mcpConfigured = Boolean(env.MCP_URL && mcpToken && !mcpToken.startsWith("PENDING_"));
   const aiConfigured = Boolean(env.AI && typeof env.AI.run==="function");
   const reviewerAuthConfigured = Boolean(env.ACCESS_TEAM_DOMAIN && env.ACCESS_AUD && reviewerMap);
   const otpForwardingConfigured = Boolean(otpForwardTo && !otpForwardTo.startsWith("PENDING_") && validEmail(otpForwardTo));
-  const ready = db && queue && smtp && mcpConfigured && aiConfigured && reviewerAuthConfigured && otpForwardingConfigured && hashPepper && contactEncryptionKey;
-  return {ok:ready,database:db,databaseProvider:"turso",queue,smtp,mcpConfigured,aiConfigured,reviewerAuthConfigured,otpForwardingConfigured,hashPepperConfigured:hashPepper,contactEncryptionConfigured:contactEncryptionKey,mode:"test"};
+  const opsAlertConfigured = validEmail(opsAlertTo) && Boolean(env.EMAIL_ALERTS);
+  const ready = db && queue && smtp && mcpConfigured && aiConfigured && reviewerAuthConfigured && otpForwardingConfigured && hashPepper && contactEncryptionKey && opsAlertConfigured;
+  return {ok:ready,database:db,databaseProvider:"turso",queue,smtp,mcpConfigured,aiConfigured,reviewerAuthConfigured,otpForwardingConfigured,hashPepperConfigured:hashPepper,contactEncryptionConfigured:contactEncryptionKey,opsAlertConfigured,mode:"test"};
 }
 
 export default {
@@ -1046,7 +1049,7 @@ export default {
         return Response.json({valid:record.status==="valid"&&!expired,referenceNumber:record.reference_number,documentType:record.document_type,issuedAt:record.issued_at,signatureStatus:"unsigned",status:expired?"expired":record.status},{headers:{"cache-control":"no-store","x-content-type-options":"nosniff"}});
       } catch { return Response.json({valid:false,status:"verification_unavailable"},{status:503}); }
     }
-    if (request.method === "GET" && url.pathname === "/healthz") return Response.json({ ok: true, worker: "CEO_DASHBOARD_EMAILHANDLERS_WORKER", mode: "test", mcpConfigured: Boolean(env.MCP_URL && env.MCP_TOKEN), aiConfigured: Boolean(env.AI) });
+    if (request.method === "GET" && url.pathname === "/healthz") return Response.json({ ok: true, worker: "CEO_DASHBOARD_EMAILHANDLERS_WORKER", mode: "test" }, {headers:{"cache-control":"no-store","x-content-type-options":"nosniff"}});
     if (request.method === "GET" && url.pathname === "/readyz") {
       const status = await readiness(env);
       return Response.json(status, { status: status.ok ? 200 : 503, headers: {"cache-control":"no-store"} });
