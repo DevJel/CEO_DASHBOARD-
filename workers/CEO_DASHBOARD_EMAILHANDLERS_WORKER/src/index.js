@@ -471,6 +471,19 @@ async function reviewApi(request,env,url) {
     const rows = await env.EMAIL_DB.prepare("SELECT id,sender,recipient,subject,received_at,category,departments_json,priority,status,ai_status,ai_risk,ai_summary,ai_next_step,response_due_at,escalation_reason FROM email_cases WHERE ("+statuses+") AND ("+visible+") ORDER BY CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,received_at LIMIT 100").all();
     return Response.json({cases:rows.results||[],count:(rows.results||[]).length});
   }
+  if (request.method === "POST" && path === "/api/ai-playground/evaluate") {
+    if (!roles.includes("gm") && !roles.includes("ceo")) return Response.json({error:"GM or CEO role required."},{status:403});
+    const payload = await request.json().catch(()=>({}));
+    const subject = String(payload.subject||"").slice(0,500);
+    const bodyTextValue = String(payload.bodyText||"").slice(0,6000);
+    const category = String(payload.category||"general");
+    const priority = String(payload.priority||"medium");
+    if (!subject && !bodyTextValue) return Response.json({error:"Provide a subject or message body for evaluation."},{status:400});
+    const allowedCategories = ["recruitment","application_status","employment_verification","service_enquiry","service_offering","partnership","compliance","finance","technical_support","marketing","general","vip"];
+    if (!allowedCategories.includes(category) || !["critical","high","medium","low"].includes(priority)) return Response.json({error:"Unsupported category or priority."},{status:400});
+    const ai = await evaluateEmail(env,{category,priority,departments:[],subject,bodyText:bodyTextValue,fallbackDraft:"Thank you for contacting Operava Global. Your message has been received and will be reviewed by the appropriate team.",forceHumanReview:true});
+    return Response.json({status:ai.status,mode:"evaluation-only",evaluation:ai.evaluation,automatedActionsPermitted:false});
+  }
   if (request.method === "GET" && path === "/api/ai-playground") {
     return Response.json({
       configured:Boolean(env.AI),
