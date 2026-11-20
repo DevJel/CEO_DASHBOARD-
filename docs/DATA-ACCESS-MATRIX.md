@@ -6,7 +6,7 @@ The browser never receives MCP, Turso, GM or WQC credentials. All protected endp
 |---|---|---|
 | Overview | mcp://ceo/dashboard | CEO only; bounded projection |
 | Executive Inbox | overview.data.inbox | CEO only; subject/priority/status only |
-| Departments | Not yet bridged | Explicit unavailable state; no mock org chart |
+| Departments | `mcp://organization/departments` | CEO-only read-only directory; department-level private records are not aggregated |
 | Reports | mcp://reports/approved and mcp://reports/pending | CEO; pending reports require GM/WQC review |
 | Decisions | overview.data.decisions | CEO only; metadata projection |
 | Approvals | mcp://reports/pending | CEO read-only |
@@ -15,7 +15,7 @@ The browser never receives MCP, Turso, GM or WQC credentials. All protected endp
 | Risks | overview.data.risks | CEO only; metadata projection |
 | CEO AI / Command | MCP tools/list | Approved read-only tool list |
 | DIOLE | mcp://learning/approved | Approved lessons only |
-| Directives | Not yet bridged | Explicit unavailable state |
+| Directives | `mcp://directives/recent` | CEO-only read-only register; issue/dispatch/edit actions remain disabled |
 | Audit & Governance | mcp://audit/recent | CEO only |
 | Notifications | overview.data.notifications | CEO only; unread metadata |
 | CEO Private Memory | mcp://ceo/private-memory | CEO only; no-store |
