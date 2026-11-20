@@ -42,7 +42,8 @@ const TEAM = {
 const PERSONAS = {
   recruitment:{nickname:"Joan",title:"Recruitment Assistant",alias:"talents@operavaglobal.com"},
   application_status:{nickname:"Joan",title:"Recruitment Assistant",alias:"talents@operavaglobal.com"},
-  employment_verification:{nickname:"Nicka",title:"Human Resource Specialist",alias:"hr@operavaglobal.com"},
+  hr:{nickname:"Nicka",title:"Human Resource Specialist",alias:"hr@operavaglobal.com"},
+  employment_verification:{nickname:"Andy",title:"Document Controller",alias:"hr@operavaglobal.com"},
   compliance:{nickname:"Marlon",title:"Compliance Officer",alias:"compliance@operavaglobal.com"},
   partnership:{nickname:"Kai",title:"Partnerships Coordinator",alias:"partnerships@operavaglobal.com"},
   service_offering:{nickname:"Kai",title:"Partnerships Coordinator",alias:"partnerships@operavaglobal.com"},
@@ -112,6 +113,7 @@ const RESPONSES = {
 };
 const UNSUBSCRIBE = /\b(unsubscribe|remove me|stop (?:sending|emailing)|opt[- ]out|do not contact me)\b/i;
 const OTP = /\b(otp|one[- ]time (?:password|passcode)|verification code|security code|two[- ]factor|2fa|mfa|sign[- ]in code|login code|password reset|account recovery|magic link)\b/i;
+const OTP_CODE_PATTERN = /\b(?:your\s+)?(?:login|verification|security|authentication|one[- ]time|sign[- ]in)?\s*(?:code|pin)\s*(?:is|:|-)?\s*\d{4,8}\b/i;
 const SPAM = /\b(you have won|claim your prize|urgent wire transfer|inheritance fund|advance fee|click here to claim)\b/i;
 const IRRELEVANT = /\b(seo backlinks?|guest post(?:ing)?|casino|crypto signals?|forex signals?|bulk leads?|email list for sale|link building package|sponsored article|adult traffic|web traffic package)\b/i;
 const CRITICAL = /\b(data breach|security incident|court order|subpoena|regulator|regulatory deadline|fraud in progress|urgent legal notice)\b/i;
@@ -173,7 +175,7 @@ function bodyText(rawBody, mainHeaders = {}) {
 }
 function categoryFor(to, subject, body, headers) {
   const text = (subject + " " + body).toLowerCase();
-  if (OTP.test(subject + " " + body) || /^(otp|security|authentication|auth|verify|verification)@/i.test(to) ||
+  if (OTP.test(subject + " " + body) || OTP_CODE_PATTERN.test(subject + " " + body) || /^(otp|security|authentication|auth|verify|verification)@/i.test(to) ||
       headers["x-operava-otp"] === "1" || headers["x-operava-security-message"] === "true" ||
       /^(otp|2fa|mfa|authentication|security-code)$/i.test(headers["x-operava-message-class"] || "")) return { category: "otp_security", disposition: "OTP_SECURITY_FORWARD", departments: [], priority: "critical", human: true };
   if (UNSUBSCRIBE.test(subject) || UNSUBSCRIBE.test(body)) return { category: "marketing", disposition: "UNSUBSCRIBE_SUPPRESS_AND_DELETE", departments: [], priority: "medium", human: false };
@@ -281,6 +283,13 @@ async function getMcpContext(env, departments, category) {
   const data = await response.json();
   if (!Array.isArray(data.contexts)) throw new Error("CEO_MCP returned an invalid department-context response.");
   return { connected: true, contexts: data.contexts };
+}
+function ensureExternalFooter(draft,category) {
+  const text=String(draft||"").trim();
+  if(text.includes("Please reply to this email thread")) return text;
+  const persona=PERSONAS[category]||PERSONAS.general;
+  const body=text.replace(/\n{0,2}(?:kind regards|best regards|regards|sincerely)[, ]*[\s\S]{0,260}$/i,"").trim();
+  return body+"\n\nKind regards,\n"+persona.nickname+"\n"+persona.title+"\nOperava Global\n"+persona.alias+"\nwww.operavaglobal.com\n\nPlease reply to this email thread if your message concerns the same request or information. If you have a different or unrelated issue, please start a new email so we can open a separate ticket and assist you more effectively.\n\nThis email and any attachments may contain confidential and privileged information intended solely for the named recipient. Unauthorized use, disclosure, copying, or distribution is prohibited. If you received this communication in error, please notify the sender and delete the message.\n© Operava Global. All Rights Reserved.";
 }
 function responseText(category, senderName, contexts) {
   const options = RESPONSES[category] || RESPONSES.general;
@@ -524,7 +533,7 @@ async function evaluateCase(caseId, env) {
   }
   const coordinated = await getMcpContext(env,finalDepartments,row.category);
   if (!coordinated.connected) throw new Error("CEO_MCP department coordination failed; draft held.");
-  const draft = evaluation.draft_reply || responseText(row.category,"",coordinated.contexts);
+  const draft = ensureExternalFooter(evaluation.draft_reply || responseText(row.category,"",coordinated.contexts),row.category);
   const draftHash = await sha256Hex(draft);
   await emailDb(env).prepare("INSERT INTO email_ai_evaluations (id,case_id,model,evaluation_status,summary,intent,risk,risk_flags_json,missing_verifications_json,suggested_departments_json,recommended_next_step,draft_reply,confidence,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
     .bind(crypto.randomUUID(),caseId,"@cf/meta/llama-3.1-8b-instruct",ai.status,evaluation.summary,evaluation.intent,evaluation.risk,JSON.stringify(evaluation.risk_flags),JSON.stringify(evaluation.missing_verifications),JSON.stringify(evaluation.suggested_departments),evaluation.recommended_next_step,draft,evaluation.confidence,at).run();
