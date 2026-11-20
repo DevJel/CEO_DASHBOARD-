@@ -16,6 +16,7 @@
 - GM/CEO access is distinct from department access. Department reviewers can only see cases assigned to their department.
 - Email sender identity reuse is hash-based and expires after a maximum of 90 days.
 - Reused email identity does not equal employee consent or legal authority.
+- Employment verification evidence records contain only an evidence reference, verification outcome, reviewer and timestamp. No employee consent document or identity document is copied into the evidence record.
 - Reviewer roles are never accepted from request JSON or browser state.
 
 ## Approval integrity
