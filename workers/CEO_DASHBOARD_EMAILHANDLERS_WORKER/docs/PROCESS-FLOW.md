@@ -27,6 +27,10 @@ flowchart TD
   U -->|Needs changes| V[Update draft and invalidate old approvals]
   V --> U
   U -->|Reject| W[Close without sending]
+  U -->|GM unavailable or SLA elapsed| W1[Escalate to CEO Dashboard]
+  W1 -->|Approved| X
+  W1 -->|Needs changes| V
+  W1 -->|Rejected| W
   U -->|Approved| X[Apply mandatory HR/Compliance/Finance checks where relevant]
   X --> Y{Required checks and exact draft hash valid?}
   Y -->|No| U
