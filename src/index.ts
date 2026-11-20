@@ -99,9 +99,9 @@ async function mcpRest(env: Env, path: string): Promise<any> {
   const response = await fetch(target, { method: "GET", headers: { authorization: `Bearer ${mcpToken}`, accept: "application/json" }, redirect: "error", signal: AbortSignal.timeout(10000) });
   if (!response.ok) throw new Error(`Report request failed (HTTP ${response.status}).`);
   if (!(response.headers.get("content-type") || "").includes("application/json")) throw new Error("MCP returned an unsupported report format.");
-  const report = await response.json();
-  if (report?.status === "approved") {
-    const approvedRoles = new Set((Array.isArray(report.reviews) ? report.reviews : []).filter((review: any) => review.decision === "approved").map((review: any) => review.reviewer_role));
+  const report = await response.json() as { status?: string; reviews?: Array<{ decision?: string; reviewer_role?: string }> };
+  if (report.status === "approved") {
+    const approvedRoles = new Set((Array.isArray(report.reviews) ? report.reviews : []).filter(review => review.decision === "approved").map(review => review.reviewer_role));
     if (!approvedRoles.has("general_manager") || !approvedRoles.has("work_quality_checker")) throw new Error("Report approval integrity check failed.");
   }
   return report;
