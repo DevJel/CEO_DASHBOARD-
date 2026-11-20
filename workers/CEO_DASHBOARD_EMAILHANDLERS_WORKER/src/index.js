@@ -294,37 +294,80 @@ async function handleInbound(message, env) {
   const from = clean(message.from || headers.from || "");
   const to = clean(message.to || headers.to || "");
   const providerId = clean(headers["message-id"] || crypto.randomUUID());
-  const humanReview = true;
+  const hasAttachment = /content-disposition:\s*attachment/i.test(raw) || /filename\s*=/i.test(raw);
+  const securityAttachment = /filename\s*=\s*["']?[^;\r\n]*(?:otp|2fa|mfa|auth|security|passcode|verification)[^;\r\n]*/i.test(raw);
+  const decision = categoryFor(to, subject, text, headers);
+  const senderHash = await sha256(from);
+
+  // OTP and authentication messages are forwarded before D1, R2, AI, MCP, logs or queue processing.
+  if (decision.disposition === "OTP_SECURITY_FORWARD" || securityAttachment) {
+    if (!env.OTP_FORWARD_TO) {
+      message.setReject("Secure OTP forwarding is not configured. Please retry later or contact the recipient by an approved channel.");
+      console.error("OTP message rejected: secure forwarding destination is not configured.");
+      return;
+    }
+    await message.forward(env.OTP_FORWARD_TO);
+    return;
+  }
+
+  if (decision.disposition === "UNSUBSCRIBE_SUPPRESS_AND_DELETE") {
+    await env.EMAIL_DB.prepare("INSERT INTO email_suppressions (recipient_hash,scope,reason,source,created_at) VALUES (?,'marketing','unsubscribe','inbound-opt-out',?) ON CONFLICT(recipient_hash) DO UPDATE SET scope='marketing',reason='unsubscribe',source='inbound-opt-out'")
+      .bind(senderHash,new Date().toISOString()).run();
+    message.setReject("Unsubscribe recorded. Message content was not retained.");
+    return;
+  }
+  const existing = await env.EMAIL_DB.prepare("SELECT scope FROM email_suppressions WHERE recipient_hash=?").bind(senderHash).first();
+  if (existing?.scope === "marketing" && decision.category === "marketing") {
+    message.setReject("Suppressed sender. Marketing message content was discarded.");
+    return;
+  }
+  if (decision.disposition === "DROP_SPAM" || decision.disposition === "DROP_IRRELEVANT_MARKETING") {
+    message.setReject("Unsolicited or irrelevant marketing email rejected; content was not retained.");
+    return;
+  }
+
+  const duplicate = await env.EMAIL_DB.prepare("SELECT id FROM email_cases WHERE provider_message_id=?").bind(providerId).first();
+  if (duplicate?.id) return;
+  const id = crypto.randomUUID();
+  const delay = delayMinutes();
+  const receivedAt = new Date().toISOString();
+  const dueAt = new Date(Date.now()+delay*60000).toISOString();
   const rawKey = "quarantine/" + id + (hasAttachment ? ".txt" : ".eml");
+  // Never persist unscanned attachment bytes. Keep only the text body and metadata for reviewer triage.
   const safeStoredBody = hasAttachment
-    ? encoder.encode("From: " + from + "\r\nTo: " + to + "\r\nSubject: " + subject.slice(0,500) + "\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n" + text + "\n\n[Attachment omitted from quarantine until malware scanning and secure review are enabled.]")
+    ? encoder.encode("From: "+from+"\r\nTo: "+to+"\r\nSubject: "+subject.slice(0,500)+"\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n"+text+"\n\n[Attachment omitted pending secure malware scanning.]")
     : rawBuffer;
-  await env.EMAIL_RAW.put(rawKey, safeStoredBody, { httpMetadata: { contentType: hasAttachment ? "text/plain" : "message/rfc822" }, customMetadata: { caseId: id, senderHash, category: decision.category, attachmentDetected: String(hasAttachment), attachmentStored: "false" } });
+  await env.EMAIL_RAW.put(rawKey,safeStoredBody,{
+    httpMetadata:{contentType:hasAttachment?"text/plain":"message/rfc822"},
+    customMetadata:{caseId:id,senderHash,category:decision.category,attachmentDetected:String(hasAttachment),attachmentStored:"false"}
+  });
   try {
     const receipt = await env.EMAIL_DB.prepare("INSERT INTO email_ingress_receipts (provider_message_id,received_at,status,case_id) VALUES (?,?,'accepted',?) ON CONFLICT(provider_message_id) DO NOTHING RETURNING provider_message_id")
-      .bind(providerId, receivedAt, id).first();
+      .bind(providerId,receivedAt,id).first();
     if (!receipt?.provider_message_id) {
       await env.EMAIL_RAW.delete(rawKey);
       return;
     }
     await env.EMAIL_DB.prepare("INSERT INTO email_cases (id,provider_message_id,sender,recipient,subject,received_at,category,departments_json,priority,disposition,status,raw_object_key,response_due_at,sender_hash,requires_human_review,human_approval_status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
-      .bind(id, providerId, from, to, subject.slice(0, 500), receivedAt, decision.category, JSON.stringify(decision.departments), decision.priority, decision.disposition, "queued", rawKey, dueAt, senderHash, 1, "pending", receivedAt, receivedAt).run();
-    await env.EMAIL_DB.prepare("UPDATE email_ingress_receipts SET status='persisted',case_id=? WHERE provider_message_id=?").bind(id, providerId).run();
-    await audit(env, id, "email.accepted", { category: decision.category, departments: decision.departments, priority: decision.priority, responseDelayMinutes: delay, humanReview, attachmentDetected: hasAttachment });
+      .bind(id,providerId,from,to,subject.slice(0,500),receivedAt,decision.category,JSON.stringify(decision.departments),decision.priority,decision.disposition,"queued",rawKey,dueAt,senderHash,1,"pending",receivedAt,receivedAt).run();
+    await env.EMAIL_DB.prepare("UPDATE email_ingress_receipts SET status='persisted',case_id=? WHERE provider_message_id=?").bind(id,providerId).run();
+    await audit(env,id,"email.accepted",{category:decision.category,departments:decision.departments,priority:decision.priority,responseDelayMinutes:delay,attachmentDetected:hasAttachment,attachmentContentStored:false});
     for (const department of decision.departments) {
       await env.EMAIL_DB.prepare("INSERT INTO email_case_assignments (id,case_id,department,assignment_status,assigned_at) VALUES (?,?,?,'pending',?)")
-        .bind(crypto.randomUUID(), id, department, receivedAt).run();
+        .bind(crypto.randomUUID(),id,department,receivedAt).run();
     }
-    await audit(env, id, "email.queued_for_ai_evaluation_and_human_approval", { reason: hasAttachment ? "attachment_requires_scan_and_review" : "all_external_business_email_requires_human_approval", responseDelayMinutes: delay });
-    await env.EMAIL_QUEUE.send({ caseId: id, stage: "evaluate" }, { delaySeconds: delay * 60 });
+    await audit(env,id,"email.queued_for_ai_evaluation_and_human_approval",{reason:"all_business_email_requires_review",responseDelayMinutes:delay});
+    await env.EMAIL_QUEUE.send({caseId:id,stage:"evaluate"},{delaySeconds:delay*60});
   } catch (error) {
-    await env.EMAIL_DB.prepare("UPDATE email_ingress_receipts SET status='failed' WHERE provider_message_id=?").bind(providerId).run().catch(() => {});
+    await env.EMAIL_RAW.delete(rawKey).catch(()=>{});
+    await env.EMAIL_DB.prepare("UPDATE email_ingress_receipts SET status='failed' WHERE provider_message_id=?").bind(providerId).run().catch(()=>{});
     await env.EMAIL_DB.prepare("INSERT INTO email_dead_letters (id,provider_message_id,failure_stage,error_code,attempts,first_failed_at,last_failed_at) VALUES (?,?,?,'ingress_processing_failed',1,?,?)")
-      .bind(crypto.randomUUID(), providerId, "ingress", receivedAt, new Date().toISOString()).run();
+      .bind(crypto.randomUUID(),providerId,"ingress",receivedAt,new Date().toISOString()).run().catch(()=>{});
     message.setReject("Operava email intake could not safely persist this message. Please retry later.");
     throw error;
   }
 }
+
 function requiredApprovalTypes(category) {
   const extra = {
     employment_verification: ["hr", "compliance"],
@@ -418,6 +461,7 @@ async function reviewApi(request,env,url) {
   const auth = await requireReviewer(request,env,allowed);
   if (!auth.ok) return Response.json({error:auth.error},{status:auth.status});
   const actor = auth.identity.email;
+  const roles = auth.roles;
   if (request.method === "GET" && isQueue) {
     const statuses = url.searchParams.get("status") === "all" ? "1=1" : "status IN ('awaiting_gm_approval','awaiting_ceo_approval','awaiting_mcp_connection','awaiting_ai_review')";
     const roleDepartment = {hr:"hr",compliance:"compliance",finance:"finance",sales:"sales",support:"support"};
@@ -443,7 +487,6 @@ async function reviewApi(request,env,url) {
   }
   if (request.method !== "POST") return Response.json({error:"Method not allowed."},{status:405});
   const payload = await request.json().catch(()=>({}));
-  const roles = auth.roles;
   if (action === "gm-unavailable") {
     if (!roles.includes("gm") && !roles.includes("ceo")) return Response.json({error:"GM or CEO role required."},{status:403});
     const reason = String(payload.reason||"General Manager is unable to handle this case.").slice(0,500);
