@@ -33,6 +33,7 @@ Apply migrations in order to the isolated test database. Migration 0001 is the b
 | SES_SMTP_HOST / PORT / REGION / USERNAME / PASSWORD | Secrets Store | Bound to existing Operava values |
 | MCP_TOKEN | Secrets Store | Not yet populated/bound; restricted cross-account token required |
 | EMAIL_REVIEWER_MAP | Secrets Store | Bound, currently empty/fail-closed |
+| EMAIL_HASH_PEPPER | Secrets Store | Not configured; HMAC pseudonyms fall back to unkeyed SHA-256 in test only |
 | OTP_FORWARD_TO | Secrets Store | Destination not yet provided/configured |
 | ACCESS_TEAM_DOMAIN / ACCESS_AUD | Worker vars | Must match the approved CEO Dashboard Access app |
 
@@ -58,7 +59,7 @@ Do not enable production aliases until:
 - GM and CEO Access identities are configured in the reviewer role map.
 - The CEO Dashboard Access team domain and audience are configured in this Worker.
 - The OTP forwarding mailbox is confirmed and tested.
-- The CEO Dashboard UI proxy and review queue integration are committed in the repository; the CEO Dashboard Cloudflare account is not available in the current deployment connection, so that Worker still requires its own deployment. Access policies must allow the intended GM/CEO reviewers.
+- The CEO Dashboard Email Review proxy, navigation, AI Playground form and review UI are committed in the repository. The CEO Dashboard Cloudflare account is not available in the current deployment connection, so that Worker still requires its own deployment. Access policies must allow the intended GM/CEO reviewers.
 - Malware scanning, retention/deletion, bounce/complaint handling and end-to-end delivery tests are completed.
 
 The existing root-domain catch-all must remain unchanged. Only the exact test recipient is routed to this Worker.
