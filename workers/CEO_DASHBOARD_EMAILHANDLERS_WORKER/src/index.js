@@ -1,4 +1,6 @@
 import { connect } from "cloudflare:sockets";
+import { evaluateEmail, sha256Hex } from "./ai-review.js";
+import { requireReviewer } from "./reviewer-auth.js";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -338,18 +340,15 @@ async function handleInbound(message, env) {
       return;
     }
     await env.EMAIL_DB.prepare("INSERT INTO email_cases (id,provider_message_id,sender,recipient,subject,received_at,category,departments_json,priority,disposition,status,raw_object_key,response_due_at,sender_hash,requires_human_review,human_approval_status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
-      .bind(id, providerId, from, to, subject.slice(0, 500), receivedAt, decision.category, JSON.stringify(decision.departments), decision.priority, decision.disposition, humanReview ? "awaiting_human_review" : "queued", rawKey, dueAt, senderHash, humanReview ? 1 : 0, humanReview ? "pending" : "not_required", receivedAt, receivedAt).run();
+      .bind(id, providerId, from, to, subject.slice(0, 500), receivedAt, decision.category, JSON.stringify(decision.departments), decision.priority, decision.disposition, "queued", rawKey, dueAt, senderHash, 1, "pending", receivedAt, receivedAt).run();
     await env.EMAIL_DB.prepare("UPDATE email_ingress_receipts SET status='persisted',case_id=? WHERE provider_message_id=?").bind(id, providerId).run();
     await audit(env, id, "email.accepted", { category: decision.category, departments: decision.departments, priority: decision.priority, responseDelayMinutes: delay, humanReview, attachmentDetected: hasAttachment });
     for (const department of decision.departments) {
       await env.EMAIL_DB.prepare("INSERT INTO email_case_assignments (id,case_id,department,assignment_status,assigned_at) VALUES (?,?,?,'pending',?)")
         .bind(crypto.randomUUID(), id, department, receivedAt).run();
     }
-    if (humanReview) {
-      await audit(env, id, "email.held_for_human_review", { reason: hasAttachment ? "attachment_requires_scan_and_review" : "category_requires_human_review" });
-    } else {
-      await env.EMAIL_QUEUE.send({ caseId: id }, { delaySeconds: delay * 60 });
-    }
+    await audit(env, id, "email.queued_for_ai_evaluation_and_human_approval", { reason: hasAttachment ? "attachment_requires_scan_and_review" : "all_external_business_email_requires_human_approval", responseDelayMinutes: delay });
+    await env.EMAIL_QUEUE.send({ caseId: id, stage: "evaluate" }, { delaySeconds: delay * 60 });
   } catch (error) {
     await env.EMAIL_DB.prepare("UPDATE email_ingress_receipts SET status='failed' WHERE provider_message_id=?").bind(providerId).run().catch(() => {});
     await env.EMAIL_DB.prepare("INSERT INTO email_dead_letters (id,provider_message_id,failure_stage,error_code,attempts,first_failed_at,last_failed_at) VALUES (?,?,?,'ingress_processing_failed',1,?,?)")
@@ -358,57 +357,205 @@ async function handleInbound(message, env) {
     throw error;
   }
 }
+function requiredApprovalTypes(category) {
+  const extra = {
+    employment_verification: ["hr", "compliance"],
+    application_status: ["hr"],
+    compliance: ["compliance"],
+    finance: ["finance"],
+    partnership: ["sales"],
+    service_offering: ["sales"],
+    service_enquiry: ["sales"],
+    technical_support: ["support"]
+  }[category] || [];
+  return [...extra, "gm"];
+}
+async function evaluateCase(caseId, env) {
+  const row = await env.EMAIL_DB.prepare("SELECT * FROM email_cases WHERE id = ?").bind(caseId).first();
+  if (!row || !["queued","awaiting_ai_review","awaiting_mcp_connection"].includes(row.status)) return;
+  const departments = JSON.parse(row.departments_json || "[]");
+  if (!env.MCP_TOKEN) {
+    const at = new Date().toISOString();
+    await env.EMAIL_DB.prepare("UPDATE email_cases SET status='awaiting_mcp_connection',ai_status='pending',updated_at=? WHERE id=?").bind(at,caseId).run();
+    await audit(env,caseId,"email.ai_review_held",{reason:"restricted_CEO_MCP_connection_unavailable"});
+    return;
+  }
+  const mcp = await getMcpContext(env, departments, row.category);
+  if (!mcp.connected) throw new Error("CEO_MCP unavailable; case held.");
+  const rawObject = row.raw_object_key ? await env.EMAIL_RAW.get(row.raw_object_key) : null;
+  const raw = rawObject ? await rawObject.text() : "";
+  const parsed = parseHeaders(raw);
+  const body = bodyText(parsed.body, parsed.headers);
+  const fallbackDraft = responseText(row.category,"",mcp.contexts);
+  const ai = await evaluateEmail(env,{
+    category:row.category,priority:row.priority,departments,
+    subject:row.subject,bodyText:body,fallbackDraft,
+    forceHumanReview:true
+  });
+  const evaluation = ai.evaluation;
+  const at = new Date().toISOString();
+  const draft = evaluation.draft_reply || fallbackDraft;
+  const draftHash = await sha256Hex(draft);
+  await env.EMAIL_DB.prepare("INSERT INTO email_ai_evaluations (id,case_id,model,evaluation_status,summary,intent,risk,risk_flags_json,missing_verifications_json,suggested_departments_json,recommended_next_step,draft_reply,confidence,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+    .bind(crypto.randomUUID(),caseId,"@cf/meta/llama-3.1-8b-instruct",ai.status,evaluation.summary,evaluation.intent,evaluation.risk,JSON.stringify(evaluation.risk_flags),JSON.stringify(evaluation.missing_verifications),JSON.stringify(evaluation.suggested_departments),evaluation.recommended_next_step,draft,evaluation.confidence,at).run();
+  await env.EMAIL_DB.prepare("UPDATE email_cases SET status='awaiting_gm_approval',ai_status=?,ai_risk=?,ai_summary=?,ai_next_step=?,response_draft=?,response_subject=?,response_content_sha256=?,requires_human_review=1,human_approval_status='pending',updated_at=? WHERE id=?")
+    .bind(ai.status,evaluation.risk,evaluation.summary,evaluation.recommended_next_step,draft,"Re: "+(row.subject||"Your message to Operava Global"),draftHash,at,caseId).run();
+  await audit(env,caseId,"email.ai_evaluation_completed",{status:ai.status,risk:evaluation.risk,intent:evaluation.intent,confidence:evaluation.confidence,riskFlags:evaluation.risk_flags,missingVerifications:evaluation.missing_verifications,departmentContextCount:mcp.contexts.length});
+  await audit(env,caseId,"email.awaiting_general_manager_approval",{requiredApprovals:requiredApprovalTypes(row.category)});
+}
+async function sendApprovedCase(caseId,env,message) {
+  const row = await env.EMAIL_DB.prepare("SELECT * FROM email_cases WHERE id = ?").bind(caseId).first();
+  if (!row || row.status !== "approved_pending_send") { message.ack(); return; }
+  const dueAt = row.response_due_at ? new Date(row.response_due_at).getTime() : Date.now();
+  const remaining = Math.ceil((dueAt-Date.now())/1000);
+  if (remaining > 0) { message.retry({delaySeconds:Math.min(remaining,900)}); return; }
+  const currentHash = await sha256Hex(row.response_draft || "");
+  if (!row.response_content_sha256 || currentHash !== row.response_content_sha256) {
+    await env.EMAIL_DB.prepare("UPDATE email_cases SET status='awaiting_gm_approval',human_approval_status='pending',updated_at=? WHERE id=?").bind(new Date().toISOString(),caseId).run();
+    await audit(env,caseId,"email.send_blocked",{reason:"approved_draft_hash_changed"});
+    message.ack(); return;
+  }
+  const departments = JSON.parse(row.departments_json || "[]");
+  const mcp = await getMcpContext(env,departments,row.category);
+  if (!mcp.connected) throw new Error("CEO_MCP is not connected; send blocked.");
+  const from = DEPARTMENT_SENDERS[row.category] || DEPARTMENT_SENDERS.general;
+  const delivery = await env.EMAIL_DB.prepare("SELECT id FROM email_delivery_attempts WHERE idempotency_key=?").bind("case:"+caseId).first();
+  if (delivery?.id) { message.ack(); return; }
+  const messageId = await smtpSend(env,row.sender,from,row.response_subject||("Re: "+row.subject),row.response_draft);
+  const at = new Date().toISOString();
+  await env.EMAIL_DB.prepare("INSERT INTO email_delivery_attempts (id,case_id,idempotency_key,provider,status,attempted_at,provider_message_id) VALUES (?,?,?,?,?,?,?)")
+    .bind(crypto.randomUUID(),caseId,"case:"+caseId,"aws-ses-smtp","sent",at,messageId).run();
+  await env.EMAIL_DB.prepare("UPDATE email_cases SET status='responded',updated_at=? WHERE id=?").bind(at,caseId).run();
+  await audit(env,caseId,"email.response_sent",{provider:"aws-ses-smtp",from,delayPolicy:"minimum-random-8-to-18-minutes-from-intake",approvedDraftHash:currentHash,departmentCount:departments.length});
+  message.ack();
+}
 async function handleQueued(batch, env) {
   for (const message of batch.messages) {
-    const { caseId } = message.body || {};
+    const { caseId, stage } = message.body || {};
     try {
-      const row = await env.EMAIL_DB.prepare("SELECT * FROM email_cases WHERE id = ?").bind(caseId).first();
-      if (!row) throw new Error("Email case does not exist.");
-      if (row.status !== "queued") { message.ack(); continue; }
-      if (row.requires_human_review) {
-        await env.EMAIL_DB.prepare("UPDATE email_cases SET status='awaiting_human_review',updated_at=? WHERE id=?").bind(new Date().toISOString(), caseId).run();
-        await audit(env, caseId, "email.review_required", { category: row.category });
-        message.ack(); continue;
-      }
-      const departments = JSON.parse(row.departments_json || "[]");
-      if (!env.MCP_TOKEN) {
-        const at = new Date().toISOString();
-        await env.EMAIL_DB.prepare("UPDATE email_cases SET status='awaiting_mcp_connection',updated_at=? WHERE id=?").bind(at, caseId).run();
-        await audit(env, caseId, "email.response_held", { reason: "CEO_MCP restricted integration token is not yet configured" });
-        message.ack();
-        continue;
-      }
-      const mcp = await getMcpContext(env, departments, row.category);
-      if (!mcp.connected) throw new Error("CEO_MCP is not connected; outbound reply held.");
-      const response = responseText(row.category, "", mcp.contexts);
-      const from = DEPARTMENT_SENDERS[row.category] || DEPARTMENT_SENDERS.general;
-      const messageId = await smtpSend(env, row.sender, from, "Re: " + (row.subject || "Your message to Operava Global"), response);
-      const at = new Date().toISOString();
-      await env.EMAIL_DB.prepare("INSERT INTO email_delivery_attempts (id,case_id,idempotency_key,provider,status,attempted_at,provider_message_id) VALUES (?,?,?,?,?,?,?)")
-        .bind(crypto.randomUUID(), caseId, "case:" + caseId, "aws-ses-smtp", "sent", at, messageId).run();
-      await env.EMAIL_DB.prepare("UPDATE email_cases SET status='responded',updated_at=? WHERE id=?").bind(at, caseId).run();
-      await audit(env, caseId, "email.response_sent", { provider: "aws-ses-smtp", from, delayPolicy: "random-8-to-18-minutes", mcpDepartments: departments });
+      if (stage === "send") { await sendApprovedCase(caseId,env,message); continue; }
+      await evaluateCase(caseId,env);
       message.ack();
     } catch (error) {
-      console.error("Delayed email response failed; message will be retried.", { caseId, error: String(error).slice(0, 300) });
-      message.retry({ delaySeconds: 60 });
+      console.error("Email workflow stage failed; queued retry.",{caseId,stage,error:String(error).slice(0,200)});
+      message.retry({delaySeconds:60});
     }
   }
 }
+async function reviewApi(request,env,url) {
+  const path = url.pathname;
+  const isQueue = path === "/api/review-queue";
+  const caseMatch = path.match(/^\/api\/cases\/([a-f0-9-]+)(?:\/(approve|gm-unavailable|ai-evaluate|draft))?$/i);
+  const allowed = isQueue ? ["gm","ceo","hr","compliance","finance","sales","support"] : ["gm","ceo","hr","compliance","finance","sales","support"];
+  const auth = await requireReviewer(request,env,allowed);
+  if (!auth.ok) return Response.json({error:auth.error},{status:auth.status});
+  const actor = auth.identity.email;
+  if (request.method === "GET" && isQueue) {
+    const statuses = url.searchParams.get("status") === "all" ? "" : "WHERE status IN ('awaiting_gm_approval','awaiting_ceo_approval','awaiting_mcp_connection','awaiting_ai_review')";
+    const rows = await env.EMAIL_DB.prepare("SELECT id,sender,recipient,subject,received_at,category,departments_json,priority,status,ai_status,ai_risk,ai_summary,ai_next_step,response_due_at,escalation_reason FROM email_cases "+statuses+" ORDER BY CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,received_at LIMIT 100").all();
+    return Response.json({cases:rows.results||[],count:(rows.results||[]).length});
+  }
+  if (!caseMatch) return Response.json({error:"Not found."},{status:404});
+  const [,caseId,action] = caseMatch;
+  const row = await env.EMAIL_DB.prepare("SELECT * FROM email_cases WHERE id=?").bind(caseId).first();
+  if (!row) return Response.json({error:"Case not found."},{status:404});
+  if (request.method === "GET" && !action) {
+    const latest = await env.EMAIL_DB.prepare("SELECT * FROM email_ai_evaluations WHERE case_id=? ORDER BY created_at DESC LIMIT 1").bind(caseId).first();
+    const approvals = await env.EMAIL_DB.prepare("SELECT approval_type,decision,approver_email,decision_at,content_sha256 FROM email_approvals WHERE case_id=? ORDER BY decision_at").bind(caseId).all();
+    const rawObject = row.raw_object_key ? await env.EMAIL_RAW.get(row.raw_object_key) : null;
+    const parsed = rawObject ? parseHeaders(await rawObject.text()) : {headers:{},body:""};
+    return Response.json({case:{id:row.id,sender:row.sender,recipient:row.recipient,subject:row.subject,receivedAt:row.received_at,category:row.category,departments:JSON.parse(row.departments_json||"[]"),priority:row.priority,status:row.status,aiStatus:row.ai_status,aiRisk:row.ai_risk,aiSummary:row.ai_summary,aiNextStep:row.ai_next_step,draft:row.response_draft,draftHash:row.response_content_sha256,requiredApprovals:requiredApprovalTypes(row.category),escalationReason:row.escalation_reason,bodyPreview:bodyText(parsed.body,parsed.headers).slice(0,6000)},aiEvaluation:latest,approvals:approvals.results||[]});
+  }
+  if (request.method !== "POST") return Response.json({error:"Method not allowed."},{status:405});
+  const payload = await request.json().catch(()=>({}));
+  const roles = auth.roles;
+  if (action === "gm-unavailable") {
+    if (!roles.includes("gm") && !roles.includes("ceo")) return Response.json({error:"GM or CEO role required."},{status:403});
+    const reason = String(payload.reason||"General Manager is unable to handle this case.").slice(0,500);
+    const at = new Date().toISOString();
+    await env.EMAIL_DB.prepare("UPDATE email_cases SET status='awaiting_ceo_approval',escalation_reason=?,updated_at=? WHERE id=?").bind(reason,at,caseId).run();
+    await env.EMAIL_DB.prepare("INSERT INTO email_review_escalations (id,case_id,from_role,to_role,reason,status,created_at) VALUES (?,?,?,'ceo',?,'open',?)").bind(crypto.randomUUID(),caseId,roles.includes("gm")?"gm":"system",reason,at).run();
+    await audit(env,caseId,"email.escalated_to_ceo",{reason,initiatedBy:actor});
+    return Response.json({ok:true,status:"awaiting_ceo_approval"});
+  }
+  if (action === "draft") {
+    if (!roles.includes("gm") && !roles.includes("ceo")) return Response.json({error:"GM or CEO role required to edit the response draft."},{status:403});
+    const draft = String(payload.draft||"").trim().slice(0,6000);
+    if (!draft) return Response.json({error:"Draft cannot be empty."},{status:400});
+    const hash = await sha256Hex(draft);
+    const at = new Date().toISOString();
+    await env.EMAIL_DB.prepare("UPDATE email_cases SET response_draft=?,response_content_sha256=?,human_approval_status='pending',status='awaiting_gm_approval',updated_at=? WHERE id=?").bind(draft,hash,at,caseId).run();
+    await audit(env,caseId,"email.draft_updated",{updatedBy:actor,contentHash:hash,previousApprovalsInvalidated:true});
+    return Response.json({ok:true,contentHash:hash,approvalReset:true});
+  }
+  if (action === "ai-evaluate") {
+    if (!roles.includes("gm") && !roles.includes("ceo")) return Response.json({error:"GM or CEO role required."},{status:403});
+    await env.EMAIL_QUEUE.send({caseId,stage:"evaluate"});
+    return Response.json({ok:true,status:"evaluation_queued"});
+  }
+  if (action === "approve") {
+    const type = String(payload.approvalType||"gm").toLowerCase();
+    const decision = String(payload.decision||"approved").toLowerCase();
+    const permitted = {gm:"gm",ceo:"ceo",hr:"hr",compliance:"compliance",finance:"finance",sales:"sales",support:"support"};
+    if (!permitted[type] || !["approved","rejected","needs_changes"].includes(decision)) return Response.json({error:"Invalid approval type or decision."},{status:400});
+    if (!roles.includes(type) && !(type==="gm" && roles.includes("ceo")) && !(type==="ceo" && roles.includes("ceo"))) return Response.json({error:"Reviewer role does not match approval type."},{status:403});
+    if (type==="ceo" && row.status!=="awaiting_ceo_approval" && !roles.includes("gm")) return Response.json({error:"CEO approval is only available for escalated cases."},{status:409});
+    const draftHash = await sha256Hex(row.response_draft||"");
+    if (!row.response_draft || draftHash!==row.response_content_sha256) return Response.json({error:"Draft integrity check failed. Re-evaluate or edit the draft before approval."},{status:409});
+    const at = new Date().toISOString();
+    await env.EMAIL_DB.prepare("INSERT INTO email_approvals (id,case_id,approval_type,approver_email,decision,content_sha256,decision_at,notes) VALUES (?,?,?,?,?,?,?,?)")
+      .bind(crypto.randomUUID(),caseId,type,actor,decision,draftHash,at,String(payload.notes||"").slice(0,1000)).run();
+    await audit(env,caseId,"email.approval_recorded",{approvalType:type,decision,approver:actor,contentHash:draftHash});
+    if (decision==="rejected" || decision==="needs_changes") {
+      await env.EMAIL_DB.prepare("UPDATE email_cases SET status=?,human_approval_status=?,updated_at=? WHERE id=?").bind(decision==="rejected"?"rejected":"awaiting_gm_approval",decision,at,caseId).run();
+      return Response.json({ok:true,status:decision});
+    }
+    const required = requiredApprovalTypes(row.category);
+    const approvals = await env.EMAIL_DB.prepare("SELECT approval_type,decision,content_sha256 FROM email_approvals WHERE case_id=? AND content_sha256=?").bind(caseId,draftHash).all();
+    const approvedTypes = new Set((approvals.results||[]).filter(x=>x.decision==="approved").map(x=>x.approval_type));
+    const departmentDone = required.filter(x=>x!=="gm").every(x=>approvedTypes.has(x));
+    const gmDone = approvedTypes.has("gm") || (approvedTypes.has("ceo") && row.status==="awaiting_ceo_approval");
+    if (departmentDone && gmDone) {
+      const due = row.response_due_at ? new Date(row.response_due_at).getTime() : Date.now();
+      const delay = Math.max(0,Math.ceil((due-Date.now())/1000));
+      await env.EMAIL_DB.prepare("UPDATE email_cases SET status='approved_pending_send',human_approval_status='approved',updated_at=? WHERE id=?").bind(at,caseId).run();
+      await env.EMAIL_QUEUE.send({caseId,stage:"send"},{delaySeconds:Math.min(delay,900)});
+      await audit(env,caseId,"email.approval_complete_send_queued",{requiredApprovals:required,approvedTypes:[...approvedTypes],remainingDelaySeconds:delay});
+      return Response.json({ok:true,status:"approved_pending_send",requiredApprovals:required,approvedTypes:[...approvedTypes]});
+    }
+    await env.EMAIL_DB.prepare("UPDATE email_cases SET status=?,human_approval_status='pending',updated_at=? WHERE id=?").bind(row.status==="awaiting_ceo_approval"?"awaiting_ceo_approval":"awaiting_gm_approval",at,caseId).run();
+    return Response.json({ok:true,status:"awaiting_additional_approvals",requiredApprovals:required,approvedTypes:[...approvedTypes]});
+  }
+  return Response.json({error:"Not found."},{status:404});
+}
+async function escalateStaleReviews(env) {
+  const cutoff = new Date(Date.now()-30*60000).toISOString();
+  const stale = await env.EMAIL_DB.prepare("SELECT id FROM email_cases WHERE status='awaiting_gm_approval' AND updated_at < ? LIMIT 50").bind(cutoff).all();
+  for (const row of stale.results||[]) {
+    const at = new Date().toISOString();
+    await env.EMAIL_DB.prepare("UPDATE email_cases SET status='awaiting_ceo_approval',escalation_reason='General Manager review SLA elapsed; escalated for CEO Dashboard decision.',updated_at=? WHERE id=? AND status='awaiting_gm_approval'").bind(at,row.id).run();
+    await env.EMAIL_DB.prepare("INSERT INTO email_review_escalations (id,case_id,from_role,to_role,reason,status,created_at) VALUES (?,?, 'system','ceo','General Manager review SLA elapsed.','open',?)").bind(crypto.randomUUID(),row.id,at).run();
+    await audit(env,row.id,"email.gm_review_timeout_escalated_to_ceo",{slaMinutes:30});
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (request.method === "GET" && url.pathname === "/healthz") return Response.json({ ok: true, worker: "CEO_DASHBOARD_EMAILHANDLERS_WORKER", mode: "test", mcpConfigured: Boolean(env.MCP_URL && env.MCP_TOKEN) });
+    if (request.method === "GET" && url.pathname === "/healthz") return Response.json({ ok: true, worker: "CEO_DASHBOARD_EMAILHANDLERS_WORKER", mode: "test", mcpConfigured: Boolean(env.MCP_URL && env.MCP_TOKEN), aiConfigured: Boolean(env.AI) });
     if (request.method === "GET" && url.pathname === "/readyz") {
       const [db, queue, smtp] = await Promise.all([
         env.EMAIL_DB.prepare("SELECT 1 AS ok").first().then(x => Boolean(x?.ok)),
         Promise.resolve(Boolean(env.EMAIL_QUEUE)),
         Promise.all([env.SES_SMTP_HOST.get(), env.SES_SMTP_PORT.get(), env.SES_SMTP_REGION.get(), env.SES_SMTP_USERNAME.get(), env.SES_SMTP_PASSWORD.get()]).then(x => x.every(Boolean))
       ]);
-      return Response.json({ ok: db && queue && smtp, database: db, queue, smtp, mcpConfigured: Boolean(env.MCP_URL && env.MCP_TOKEN), otpForwardingConfigured: Boolean(env.OTP_FORWARD_TO), mode: "test" }, { status: db && queue && smtp ? 200 : 503 });
+      const ready = db && queue && smtp;
+      return Response.json({ ok: ready, database: db, queue, smtp, mcpConfigured: Boolean(env.MCP_URL && env.MCP_TOKEN), aiConfigured: Boolean(env.AI), reviewerAuthConfigured: Boolean(env.ACCESS_TEAM_DOMAIN && env.ACCESS_AUD && env.EMAIL_REVIEWER_MAP), otpForwardingConfigured: Boolean(env.OTP_FORWARD_TO), mode: "test" }, { status: ready ? 200 : 503 });
     }
+    if (url.pathname === "/api/review-queue" || /^\/api\/cases\//.test(url.pathname)) return reviewApi(request,env,url);
     return new Response("Not found", { status: 404 });
   },
   async email(message, env) { await handleInbound(message, env); },
-  async queue(batch, env) { await handleQueued(batch, env); }
+  async queue(batch, env) { await handleQueued(batch, env); },
+  async scheduled(controller,env,ctx) { ctx.waitUntil(escalateStaleReviews(env)); }
 };
