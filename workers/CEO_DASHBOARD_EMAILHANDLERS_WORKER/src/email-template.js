@@ -59,7 +59,8 @@ export function renderOperavaEmail({
     "{{CASE_ID}}": caseId || "N/A",
     "{{DATE}}": date,
     "{{CLOSING_MESSAGE}}": closingMessage,
-    "{{SIGN_OFF}}": signOff,\n    "{{SIGNATURE_HTML}}": signatureHtml,
+    "{{SIGN_OFF}}": signOff,
+    "{{SIGNATURE_HTML}}": signatureHtml,
     "{{FOOTER_NOTICE}}": footerNotice
   };
   let html = TEMPLATE;
