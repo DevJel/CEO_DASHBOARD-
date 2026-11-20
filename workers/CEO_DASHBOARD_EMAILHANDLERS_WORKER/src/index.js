@@ -172,8 +172,12 @@ function categoryFor(to, subject, body, headers) {
   return { category: "general", disposition: "QUEUE_DEPARTMENT_REVIEW", departments: ["support", "operations"], priority: "low", human: false };
 }
 function delayMinutes() { return 8 + crypto.getRandomValues(new Uint32Array(1))[0] % 11; }
-async function sha256(value) {
-  const hash = await crypto.subtle.digest("SHA-256", encoder.encode(value.toLowerCase().trim()));
+async function sha256(value, env) {
+  const normalized = encoder.encode(value.toLowerCase().trim());
+  const pepper = await env?.EMAIL_HASH_PEPPER?.get?.().catch(() => "");
+  const hash = pepper
+    ? await crypto.subtle.sign("HMAC", await crypto.subtle.importKey("raw", encoder.encode(pepper), {name:"HMAC",hash:"SHA-256"}, false, ["sign"]), normalized)
+    : await crypto.subtle.digest("SHA-256", normalized);
   return [...new Uint8Array(hash)].map(b => b.toString(16).padStart(2, "0")).join("");
 }
 function clean(value) { return String(value || "").replace(/[\r\n<>]/g, " ").slice(0, 500); }
@@ -297,7 +301,7 @@ async function handleInbound(message, env) {
   const hasAttachment = /content-disposition:\s*attachment/i.test(raw) || /filename\s*=/i.test(raw);
   const securityAttachment = /filename\s*=\s*["']?[^;\r\n]*(?:otp|2fa|mfa|auth|security|passcode|verification)[^;\r\n]*/i.test(raw);
   const decision = categoryFor(to, subject, text, headers);
-  const senderHash = await sha256(from);
+  const senderHash = await sha256(from,env);
 
   // OTP and authentication messages are forwarded before D1, R2, AI, MCP, logs or queue processing.
   if (decision.disposition === "OTP_SECURITY_FORWARD" || securityAttachment) {
@@ -675,19 +679,20 @@ export default {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/healthz") return Response.json({ ok: true, worker: "CEO_DASHBOARD_EMAILHANDLERS_WORKER", mode: "test", mcpConfigured: Boolean(env.MCP_URL && env.MCP_TOKEN), aiConfigured: Boolean(env.AI) });
     if (request.method === "GET" && url.pathname === "/readyz") {
-      const [db, queue, smtp, reviewerMap, otpForwardTo] = await Promise.all([
+      const [db, queue, smtp, reviewerMap, otpForwardTo, hashPepper] = await Promise.all([
         env.EMAIL_DB.prepare("SELECT 1 AS ok").first().then(x => Boolean(x?.ok)),
         Promise.resolve(Boolean(env.EMAIL_QUEUE)),
         Promise.all([env.SES_SMTP_HOST.get(), env.SES_SMTP_PORT.get(), env.SES_SMTP_REGION.get(), env.SES_SMTP_USERNAME.get(), env.SES_SMTP_PASSWORD.get()]).then(x => x.every(Boolean)),
         env.EMAIL_REVIEWER_MAP?.get?.().then(value => { try { return Object.keys(JSON.parse(value||"{}")).length > 0; } catch { return false; } }).catch(() => false) || Promise.resolve(false),
-        Promise.resolve(typeof env.OTP_FORWARD_TO === "string" ? env.OTP_FORWARD_TO : (env.OTP_FORWARD_TO?.get?.() || "")).catch(() => "")
+        Promise.resolve(typeof env.OTP_FORWARD_TO === "string" ? env.OTP_FORWARD_TO : (env.OTP_FORWARD_TO?.get?.() || "")).catch(() => ""),
+        env.EMAIL_HASH_PEPPER?.get?.().then(value=>Boolean(value)).catch(()=>false) || Promise.resolve(false)
       ]);
       const mcpConfigured = Boolean(env.MCP_URL && env.MCP_TOKEN);
       const aiConfigured = Boolean(env.AI);
       const reviewerAuthConfigured = Boolean(env.ACCESS_TEAM_DOMAIN && env.ACCESS_AUD && reviewerMap);
       const otpForwardingConfigured = Boolean(otpForwardTo && /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(otpForwardTo));
-      const ready = db && queue && smtp && mcpConfigured && aiConfigured && reviewerAuthConfigured && otpForwardingConfigured;
-      return Response.json({ ok: ready, database: db, queue, smtp, mcpConfigured, aiConfigured, reviewerAuthConfigured, otpForwardingConfigured, mode: "test" }, { status: ready ? 200 : 503 });
+      const ready = db && queue && smtp && mcpConfigured && aiConfigured && reviewerAuthConfigured && otpForwardingConfigured && hashPepper;
+      return Response.json({ ok: ready, database: db, queue, smtp, mcpConfigured, aiConfigured, reviewerAuthConfigured, otpForwardingConfigured, hashPepperConfigured:Boolean(hashPepper), mode: "test" }, { status: ready ? 200 : 503 });
     }
     if (url.pathname === "/api/review-queue" || url.pathname === "/api/dead-letters" || url.pathname === "/api/ai-playground" || url.pathname === "/api/ai-playground/evaluate" || /^\/api\/cases\//.test(url.pathname)) return reviewApi(request,env,url);
     return new Response("Not found", { status: 404 });
