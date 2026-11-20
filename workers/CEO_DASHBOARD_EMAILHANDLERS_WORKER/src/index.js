@@ -301,12 +301,13 @@ async function handleInbound(message, env) {
 
   // OTP and authentication messages are forwarded before D1, R2, AI, MCP, logs or queue processing.
   if (decision.disposition === "OTP_SECURITY_FORWARD" || securityAttachment) {
-    if (!env.OTP_FORWARD_TO) {
+    const otpForwardTo = typeof env.OTP_FORWARD_TO === "string" ? env.OTP_FORWARD_TO : await env.OTP_FORWARD_TO?.get?.();
+    if (!otpForwardTo || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(otpForwardTo)) {
       message.setReject("Secure OTP forwarding is not configured. Please retry later or contact the recipient by an approved channel.");
       console.error("OTP message rejected: secure forwarding destination is not configured.");
       return;
     }
-    await message.forward(env.OTP_FORWARD_TO);
+    await message.forward(otpForwardTo);
     return;
   }
 
@@ -674,13 +675,19 @@ export default {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/healthz") return Response.json({ ok: true, worker: "CEO_DASHBOARD_EMAILHANDLERS_WORKER", mode: "test", mcpConfigured: Boolean(env.MCP_URL && env.MCP_TOKEN), aiConfigured: Boolean(env.AI) });
     if (request.method === "GET" && url.pathname === "/readyz") {
-      const [db, queue, smtp] = await Promise.all([
+      const [db, queue, smtp, reviewerMap, otpForwardTo] = await Promise.all([
         env.EMAIL_DB.prepare("SELECT 1 AS ok").first().then(x => Boolean(x?.ok)),
         Promise.resolve(Boolean(env.EMAIL_QUEUE)),
-        Promise.all([env.SES_SMTP_HOST.get(), env.SES_SMTP_PORT.get(), env.SES_SMTP_REGION.get(), env.SES_SMTP_USERNAME.get(), env.SES_SMTP_PASSWORD.get()]).then(x => x.every(Boolean))
+        Promise.all([env.SES_SMTP_HOST.get(), env.SES_SMTP_PORT.get(), env.SES_SMTP_REGION.get(), env.SES_SMTP_USERNAME.get(), env.SES_SMTP_PASSWORD.get()]).then(x => x.every(Boolean)),
+        env.EMAIL_REVIEWER_MAP?.get?.().then(value => { try { return Object.keys(JSON.parse(value||"{}")).length > 0; } catch { return false; } }).catch(() => false) || Promise.resolve(false),
+        (typeof env.OTP_FORWARD_TO === "string" ? Promise.resolve(env.OTP_FORWARD_TO) : env.OTP_FORWARD_TO?.get?.()).catch(() => "")
       ]);
-      const ready = db && queue && smtp;
-      return Response.json({ ok: ready, database: db, queue, smtp, mcpConfigured: Boolean(env.MCP_URL && env.MCP_TOKEN), aiConfigured: Boolean(env.AI), reviewerAuthConfigured: Boolean(env.ACCESS_TEAM_DOMAIN && env.ACCESS_AUD && env.EMAIL_REVIEWER_MAP), otpForwardingConfigured: Boolean(env.OTP_FORWARD_TO), mode: "test" }, { status: ready ? 200 : 503 });
+      const mcpConfigured = Boolean(env.MCP_URL && env.MCP_TOKEN);
+      const aiConfigured = Boolean(env.AI);
+      const reviewerAuthConfigured = Boolean(env.ACCESS_TEAM_DOMAIN && env.ACCESS_AUD && reviewerMap);
+      const otpForwardingConfigured = Boolean(otpForwardTo && /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(otpForwardTo));
+      const ready = db && queue && smtp && mcpConfigured && aiConfigured && reviewerAuthConfigured && otpForwardingConfigured;
+      return Response.json({ ok: ready, database: db, queue, smtp, mcpConfigured, aiConfigured, reviewerAuthConfigured, otpForwardingConfigured, mode: "test" }, { status: ready ? 200 : 503 });
     }
     if (url.pathname === "/api/review-queue" || url.pathname === "/api/dead-letters" || url.pathname === "/api/ai-playground" || url.pathname === "/api/ai-playground/evaluate" || /^\/api\/cases\//.test(url.pathname)) return reviewApi(request,env,url);
     return new Response("Not found", { status: 404 });
