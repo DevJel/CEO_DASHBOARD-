@@ -89,7 +89,7 @@ Approvals are bound to the SHA-256 hash of the exact response draft. Editing a d
 
 A previously verified sender email may be recognized for up to 90 days to avoid repeating the same basic email-identity check. Only a one-way SHA-256 hash is used for matching. A reviewer must explicitly record the verification.
 
-This reuse applies to sender identity only. It never replaces employee consent, proof of legal authority, purpose validation, document authenticity/integrity checks, or HR/Compliance approvals for employment disclosure.
+This reuse applies to sender identity only. It never replaces employee consent, proof of legal authority, purpose validation, document authenticity/integrity checks, or HR/Compliance approvals for employment disclosure. Employment evidence is stored as a reference and a review outcome only; the Worker does not copy consent documents or identity documents into the evidence table.
 
 ## Timing
 
@@ -101,7 +101,7 @@ This reuse applies to sender identity only. It never replaces employee consent, 
 
 ## Attachment handling
 
-Unscanned attachment bytes are never stored or passed to AI. The text-only message record notes that an attachment was omitted and requires secure scanning/review before the attachment itself can be accessed. OTP/security-named attachments are treated as sensitive and sent through the restricted OTP path. If the restricted OTP mailbox is not configured, the Worker rejects OTP messages without storing them.
+Unscanned attachment bytes are never stored or passed to AI. The text-only message record notes that an attachment was omitted and requires secure scanning/review before the attachment itself can be accessed. OTP/security-named attachments are treated as sensitive and sent through the restricted OTP path. If the restricted OTP mailbox is not configured, the Worker rejects OTP messages without storing them. Unscanned attachment bytes are never stored; the text-only case is visible for triage and the attachment itself is omitted.
 
 ## External disclosure
 
