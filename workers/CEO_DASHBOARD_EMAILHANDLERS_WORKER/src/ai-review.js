@@ -30,7 +30,7 @@ export async function evaluateEmail(env, input) {
   if (!env.AI || typeof env.AI.run !== "function") return { status: "unavailable", evaluation: deterministic };
   const prompt = [
     { role: "system", content: SYSTEM },
-    { role: "user", content: JSON.stringify({ category: input.category, priority: input.priority, departments: input.departments, subject: safeSubject, message: safeBody }) }
+    { role: "user", content: JSON.stringify({ category: input.category, priority: input.priority, departments: input.departments, departmentOperatingContext: JSON.stringify(input.departmentContext || []).slice(0, 4000), subject: safeSubject, message: safeBody }) }
   ];
   try {
     const result = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
