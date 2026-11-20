@@ -27,7 +27,7 @@ The live HTTP readiness request could not be completed from the audit execution 
 
 ## Live CEO Dashboard findings
 
-No ceo-dashboard Worker was found in the connected Cloudflare accounts. The target MCP account has no Pages project. The repository README/HANDOVER describe a dashboard Worker architecture, but the live Worker deployment was not found during this audit. Treat the Dashboard as source-controlled but not proven deployed until its actual host/account and a successful authenticated readiness check are recorded.
+No ceo-dashboard Worker was found in any connected Cloudflare account, and no CEO Dashboard Pages project was found in any connected account. The repository README/HANDOVER describe a dashboard Worker architecture, but the live Worker deployment was not found during this audit. Treat the Dashboard as source-controlled but not proven deployed until its actual host/account and a successful authenticated readiness check are recorded.
 
 ## Live Email Handler findings
 
