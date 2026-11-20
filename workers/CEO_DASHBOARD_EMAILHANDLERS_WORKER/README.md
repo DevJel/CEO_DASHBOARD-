@@ -1,63 +1,73 @@
 # CEO_DASHBOARD_EMAILHANDLERS_WORKER
 
-Dedicated Operava email intake, triage, AI evaluation, departmental coordination and human approval service.
+Dedicated Operava email intake, routing, AI evaluation, departmental coordination, human approvals and AWS SES delivery service.
 
-- Logical service identifier: `CEO_DASHBOARD_EMAILHANDLERS_WORKER`
-- Cloudflare Worker slug: `ceo-dashboard-emailhandlers-worker`
-- Test recipient: `hello@testing.operavaglobal.com`
-- Test-only routing; root-domain catch-all remains unchanged.
-- D1 case store, R2 text-only quarantine, Queue delay and dead-letter handling.
-- Workers AI evaluation playground; model output is advisory and draft-only.
-- CEO_MCP provides department operating context only; no CEO private memory access.
-- General Manager is the first approval authority. GM-unavailable or 30-minute timeout escalates to CEO Dashboard.
-- Employment verification requires HR + Compliance + GM/CEO approvals and separate consent/authority checks.
-- Each message receives an independent 8–18 minute minimum response gate.
-- Outbound responses use the existing Operava AWS SES SMTP host, port, region, username and password from Secrets Store, with department-specific From identities.
+- Logical Worker: CEO_DASHBOARD_EMAILHANDLERS_WORKER
+- Cloudflare slug: ceo-dashboard-emailhandlers-worker
+- Test recipient: hello@testing.operavaglobal.com
+- Dedicated database: Turso ceo-dashboard-emailhandlers, primary region aws-ap-southeast-2
+- R2: text quarantine and generated PDF documents
+- Queue: independent 8–18 minute per-message minimum delay
+- AI: Workers AI evaluation only; it cannot approve or send
+- Department coordination: authenticated CEO_MCP context endpoint; no CEO private memory
+- GM reviews first; unresolved/unavailable GM reviews escalate to CEO Dashboard
+- Outbound: existing Operava AWS SES SMTP credentials from Cloudflare Secrets Store
 
-## Current process
+## Department personas
 
-1. OTP/security messages are forwarded to the restricted OTP mailbox before storage, AI, MCP or ordinary queue processing.
-2. Unsubscribe messages are suppressed using a one-way sender hash; message content is discarded.
+These are virtual service personas, not claims that an AI is a human employee or legal signatory.
+
+| Department / use | Persona | From |
+|---|---|---|
+| HR coordination | Nicka — Human Resource Specialist | hr@operavaglobal.com |
+| Employment verification only | Andy — Document Controller | hr@operavaglobal.com |
+| Compliance | Marlon — Compliance Officer | compliance@operavaglobal.com |
+| VIP client support | Andy — Client Executive Support | client.vip@operavaglobal.com |
+| Recruitment / application status | Joan — Recruitment Assistant | talents@operavaglobal.com |
+| Finance | Rian — Finance Specialist | finance@operavaglobal.com |
+| Customer service | Lyn — Customer Service Representative | cs@operavaglobal.com |
+| Partnerships / service introductions | Kai — Partnerships Coordinator | partnerships@operavaglobal.com |
+| Technical support | Theo — Technical Support Specialist | cs@operavaglobal.com |
+| Marketing coordination | Mira — Marketing Coordinator | partnerships@operavaglobal.com |
+
+## Process
+
+1. OTP, MFA, password-reset and authentication messages are forwarded before Turso, R2, AI, MCP, queues or normal audit processing. If the restricted destination is not configured, the message is rejected without storage.
+2. Unsubscribe requests create sender-hash suppression only; message content is rejected and not retained.
 3. Irrelevant marketing and high-confidence spam are rejected without content retention.
-4. Business email is routed to the responsible departments and recorded as an idempotent case.
-5. Unscanned attachment bytes are not stored; only safe message text and attachment-presence metadata are retained.
-6. Each case is delayed independently by 8–18 minutes before AI evaluation begins.
-7. The Worker obtains limited department context from CEO_MCP, redacts identifiers, and runs AI evaluation.
-8. AI produces a summary, risk flags, missing checks, next-step recommendation and draft only.
-9. GM and any required department reviewers approve the exact draft hash. If GM cannot handle it, the case escalates to CEO review.
-10. AWS SES sends only after all approvals and the minimum delay gate are satisfied.
+4. Business email is classified, assigned to every relevant department and recorded as an idempotent case.
+5. Unscanned attachment bytes are not stored or sent to AI.
+6. Each accepted case receives its own cryptographically randomized 8–18 minute minimum delay from receipt.
+7. The Worker retrieves limited operating context from CEO_MCP. If MCP is unavailable, the case is held.
+8. AI receives redacted content and safe seven-day sender/thread context. It produces a summary, risk, missing checks, recommendation and draft only.
+9. GM reviews first. Required department approvals are bound to the exact draft hash. If GM cannot handle the case or the SLA expires, it escalates to CEO.
+10. SES delivery occurs only after all approvals and the delay gate. Reply headers preserve the email thread.
+11. A redacted summary expires after seven days. Exact-thread context is preferred; a related older enquiry remains separate context and is never merged into the current case.
 
-## Folder layout
+## Privacy
 
-```text
-workers/CEO_DASHBOARD_EMAILHANDLERS_WORKER/
-├── src/
-│   ├── index.js             # Email intake, queue consumer, review API and SES delivery
-│   ├── ai-review.js         # Redacted AI evaluation; no tools or actions
-│   └── reviewer-auth.js     # Cloudflare Access JWT and role validation
-├── migrations/
-│   ├── 0001_initial.sql
-│   ├── 0002_ai_gm_ceo_review.sql
-│   ├── 0003_verified_contact_reuse.sql
-│   └── 0004_employment_verification_evidence.sql
-├── docs/
-│   ├── PROCESS-FLOW.md      # Mermaid architecture and department workflow
-│   ├── API.md               # API and reviewer permissions
-│   ├── SECURITY.md           # Privacy and data protection
-│   └── OPERATIONS.md         # Deployment and test runbook
-├── wrangler.jsonc
-└── README.md
-```
+Turso stores case state, approvals, assignments, events, suppression, safe memory, encrypted contact profiles, campaign metadata and PDF verification records. Sender matching uses a keyed HMAC; contact email addresses use AES-256-GCM encryption. Verified sender identity can be reused for up to 90 days after a reviewer records verification. That does not replace consent, legal authority, document checks or HR/Compliance approvals.
 
-## Read the complete documentation
+Employment verification is restricted to employee name, employment start date and employment status after required evidence and approvals. Salary, compensation, benefits, banking, home address, personal contacts, performance, discipline, medical and investigation details are prohibited.
 
-- [Process flow and Mermaid diagrams](docs/PROCESS-FLOW.md)
-- [API contracts and review roles](docs/API.md)
-- [Security and privacy controls](docs/SECURITY.md)
-- [Deployment and operations](docs/OPERATIONS.md)
+Generated documents are PDF only, unsigned, reference-numbered and independently verifiable through a tokenized verification URL.
 
-## Important release gates
+## Repository layout
 
-The test Worker is deployed with D1/R2/Queue/AI and existing Operava SES SMTP bindings. The queue consumer and five-minute GM escalation schedule are configured. Human review is fail-closed until the Access team domain/audience and GM/CEO role directory are configured. The role directory is currently empty. A separate HMAC pepper secret is also required before production use. Employment verification also requires reference-based evidence for requester authority, purpose, consent or legal basis, and document authenticity/integrity. OTP forwarding remains disabled until the approved restricted mailbox is supplied. CEO_MCP department context remains held until the same high-entropy service token is configured in both Cloudflare accounts; the MCP integration endpoint source is documented in the separate MCP repository, but its live deployment is not yet verified in this session. Do not send OTPs to the test address before its forwarding mailbox is active.
+- config/department-personas.json — virtual service personas
+- src/index.js — intake, queue, review API and SES delivery
+- src/ai-review.js — redacted AI evaluation, draft only
+- src/reviewer-auth.js — Access JWT and role validation
+- src/turso-db.js — parameterized Turso HTTP adapter
+- src/pdf-document.js — unsigned verifiable PDF generation
+- migrations/0001–0007 — database schema history
+- templates/ — department email templates
+- docs/ — API, process, security and operations guides
 
-The current Worker has no authority to send a reply until a valid GM/CEO decision and any category-specific approvals are recorded. No AI-only decision or send is permitted.
+## Current release state
+
+The dedicated Turso database and migrations exist. The exact Email Routing rule and MX records for hello@testing.operavaglobal.com are configured to this Worker; the existing root-domain catch-all was not changed.
+
+The currently deployed Worker still has its earlier D1 binding. The Turso-backed source is not yet deployed. Deployment is blocked until the Turso auth token, restricted CEO_MCP token, OTP destination and reviewer/Access configuration are valid. Placeholder secrets intentionally fail readiness. Do not treat the current deployed Worker as Turso-backed or production-ready until /readyz returns HTTP 200 and the deployed binding inventory confirms Turso, R2, Queue, AI, SES and required Secrets Store bindings.
+
+Additional release gates: malware scanning before attachment access; approved retention/deletion; SES bounce/complaint handling; actual SMTP tests for each From alias; CEO Dashboard UI/proxy integration; and end-to-end test cases.
