@@ -1,3 +1,4 @@
+import { assessInboundEmail, DEPARTMENT_ALIASES, EMAIL_HANDLING_POLICY_VERSION, EMPLOYMENT_VERIFICATION_ALLOWED_FIELDS, EMPLOYMENT_VERIFICATION_PROHIBITED_FIELDS, evaluateEmploymentVerification, SLA_MINUTES } from "./departments/email-handling";
 interface SecretBinding { get(): Promise<string>; }
 interface Env {
   MCP_URL: SecretBinding;
@@ -168,6 +169,60 @@ export default {
             const state = await response.json() as { ok?: boolean; database?: string };
             return json({ ok: response.ok && state.ok === true, dashboard: "authenticated", mcp: response.ok ? "ready" : "not_ready", database: state.database || "unavailable" }, response.ok && state.ok ? 200 : 503);
           } catch { return json({ ok: false, dashboard: "authenticated", mcp: "unavailable", database: "unknown" }, 503); }
+        }
+        if (url.pathname === "/api/email-policy" && request.method === "GET") {
+          return privateJson({
+            policyVersion: EMAIL_HANDLING_POLICY_VERSION,
+            department: "Email Handling Team",
+            externalSenderPolicy: "Use official department aliases only; EHT remains invisible to external recipients.",
+            departments: DEPARTMENT_ALIASES,
+            slaFirstResponseMinutes: SLA_MINUTES,
+            employmentVerification: {
+              allowedFields: EMPLOYMENT_VERIFICATION_ALLOWED_FIELDS,
+              prohibitedFields: EMPLOYMENT_VERIFICATION_PROHIBITED_FIELDS,
+              requireValidConsentOrVerifiedLegalBasis: true,
+              requireRequesterAndPurposeVerification: true,
+              requireHrAndComplianceApproval: true
+            },
+            source: "CEO_DASHBOARD_LOCAL_POLICY"
+          }, request, 0);
+        }
+        if (url.pathname === "/api/email-policy/evaluate" && request.method === "POST") {
+          const raw = await request.text();
+          if (raw.length > 8192) return json({ error: "Request body too large." }, 413);
+          let body: Record<string, unknown>;
+          try { body = JSON.parse(raw) as Record<string, unknown>; } catch { return json({ error: "Invalid JSON request." }, 400); }
+          const boolKeys = ["requesterIdentityVerified", "purposeVerified", "employeeConsentValid", "legallyRequired"];
+          if (boolKeys.some(key => typeof body[key] !== "boolean") ||
+              !["verified", "uncertain", "failed"].includes(String(body.authenticity)) ||
+              !["clear", "suspicious", "failed"].includes(String(body.integrity)) ||
+              !Array.isArray(body.requestedFields) || body.requestedFields.length > 10 ||
+              body.requestedFields.some(value => typeof value !== "string" || value.length > 80)) {
+            return json({ error: "Invalid employment-verification assessment." }, 400);
+          }
+          const requestedFields = body.requestedFields as string[];
+          const allowedInputFields = new Set<string>([...EMPLOYMENT_VERIFICATION_ALLOWED_FIELDS, ...EMPLOYMENT_VERIFICATION_PROHIBITED_FIELDS]);
+          if (requestedFields.some(value => !allowedInputFields.has(value))) return json({ error: "Requested field is not recognized by the policy registry." }, 400);
+          const decision = evaluateEmploymentVerification({
+            requesterIdentityVerified: body.requesterIdentityVerified as boolean,
+            purposeVerified: body.purposeVerified as boolean,
+            employeeConsentValid: body.employeeConsentValid as boolean,
+            legallyRequired: body.legallyRequired as boolean,
+            authenticity: body.authenticity as "verified" | "uncertain" | "failed",
+            integrity: body.integrity as "clear" | "suspicious" | "failed",
+            requestedFields,
+            // Approval booleans are deliberately not accepted from the caller.
+            // Until authenticated, persisted HR/Compliance approvals exist, disclosure remains on hold.
+            hrApproval: false,
+            complianceApproval: false
+          });
+          return privateJson({
+            policyVersion: EMAIL_HANDLING_POLICY_VERSION,
+            decision,
+            approvalEvidence: "NOT_CONNECTED",
+            releasePermitted: false,
+            message: "This endpoint is a policy assessment aid only. It cannot authorize disclosure or send email."
+          }, request, 0);
         }
         if (url.pathname === "/api/overview" && request.method === "GET") {
           const dashboard = await cachedMcp(`${claims.sub}:dashboard`, async () => {
