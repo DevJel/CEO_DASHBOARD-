@@ -171,11 +171,12 @@ function responseText(category, senderName, contexts) {
 function htmlEscape(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 function base64(s) { return btoa(unescape(encodeURIComponent(s))); }
 async function smtpSend(env, to, from, subject, text) {
-  const [host, portRaw, username, password] = await Promise.all([
-    env.SES_SMTP_HOST.get(), env.SES_SMTP_PORT.get(), env.SES_SMTP_USERNAME.get(), env.SES_SMTP_PASSWORD.get()
+  const [host, portRaw, region, username, password] = await Promise.all([
+    env.SES_SMTP_HOST.get(), env.SES_SMTP_PORT.get(), env.SES_SMTP_REGION.get(),
+    env.SES_SMTP_USERNAME.get(), env.SES_SMTP_PASSWORD.get()
   ]);
   const port = Number(portRaw);
-  if (!host || ![465, 587].includes(port) || !username || !password) throw new Error("SES SMTP configuration is incomplete or uses an unsupported port.");
+  if (!host || ![465, 587].includes(port) || !region || !username || !password) throw new Error("SES SMTP configuration is incomplete or uses an unsupported port.");
   const socket = connect({ hostname: host, port }, { secureTransport: port === 465 ? "on" : "starttls", allowHalfOpen: false });
   let active = socket;
   let reader = active.readable.getReader();
@@ -368,7 +369,7 @@ export default {
       const [db, queue, smtp] = await Promise.all([
         env.EMAIL_DB.prepare("SELECT 1 AS ok").first().then(x => Boolean(x?.ok)),
         Promise.resolve(Boolean(env.EMAIL_QUEUE)),
-        Promise.all([env.SES_SMTP_HOST.get(), env.SES_SMTP_USERNAME.get(), env.SES_SMTP_PASSWORD.get()]).then(x => x.every(Boolean))
+        Promise.all([env.SES_SMTP_HOST.get(), env.SES_SMTP_PORT.get(), env.SES_SMTP_REGION.get(), env.SES_SMTP_USERNAME.get(), env.SES_SMTP_PASSWORD.get()]).then(x => x.every(Boolean))
       ]);
       return Response.json({ ok: db && queue && smtp, database: db, queue, smtp, mcpConfigured: Boolean(env.MCP_URL && env.MCP_TOKEN), otpForwardingConfigured: Boolean(env.OTP_FORWARD_TO), mode: "test" }, { status: db && queue && smtp ? 200 : 503 });
     }
