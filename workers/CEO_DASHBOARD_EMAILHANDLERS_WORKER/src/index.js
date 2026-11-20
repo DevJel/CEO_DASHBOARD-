@@ -383,7 +383,7 @@ function requiredApprovalTypes(category) {
 }
 async function evaluateCase(caseId, env) {
   const row = await env.EMAIL_DB.prepare("SELECT * FROM email_cases WHERE id = ?").bind(caseId).first();
-  if (!row || !["queued","awaiting_ai_review","awaiting_mcp_connection"].includes(row.status)) return;
+  if (!row || !["queued","awaiting_ai_review","awaiting_mcp_connection","awaiting_gm_approval"].includes(row.status)) return;
   const departments = JSON.parse(row.departments_json || "[]");
   if (!env.MCP_TOKEN) {
     const at = new Date().toISOString();
@@ -468,6 +468,15 @@ async function reviewApi(request,env,url) {
     const visible = roles.includes("gm") || roles.includes("ceo") ? "1=1" : roles.filter(role=>roleDepartment[role]).map(role=>"%"+JSON.stringify(roleDepartment[role])+"%").map(pattern=>"departments_json LIKE '"+pattern+"'").join(" OR ") || "0=1";
     const rows = await env.EMAIL_DB.prepare("SELECT id,sender,recipient,subject,received_at,category,departments_json,priority,status,ai_status,ai_risk,ai_summary,ai_next_step,response_due_at,escalation_reason FROM email_cases WHERE ("+statuses+") AND ("+visible+") ORDER BY CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,received_at LIMIT 100").all();
     return Response.json({cases:rows.results||[],count:(rows.results||[]).length});
+  }
+  if (request.method === "GET" && path === "/api/ai-playground") {
+    return Response.json({
+      configured:Boolean(env.AI),
+      model:"@cf/meta/llama-3.1-8b-instruct",
+      mode:"evaluation-and-draft-only",
+      guardrails:["External email is treated as untrusted input","Sensitive identifiers are redacted before model evaluation","AI cannot call tools, update records, approve cases or send messages","All business email requires General Manager approval","HR and Compliance approvals remain mandatory for employment verification","GM-unavailable or overdue cases escalate to CEO review"],
+      sequence:["classify","retrieve_department_context_from_CEO_MCP","redact_minimum_necessary_content","AI_evaluate","create_draft","human_approvals","delay_gate","SES_delivery"]
+    });
   }
   if (!caseMatch) return Response.json({error:"Not found."},{status:404});
   const [,caseId,action] = caseMatch;
