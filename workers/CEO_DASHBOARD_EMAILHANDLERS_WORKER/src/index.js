@@ -403,6 +403,7 @@ async function handleInbound(message, env) {
   if (decision.disposition === "UNSUBSCRIBE_SUPPRESS_AND_DELETE") {
     await emailDb(env).prepare("INSERT INTO email_suppressions (recipient_hash,scope,reason,source,created_at) VALUES (?,'marketing','unsubscribe','inbound-opt-out',?) ON CONFLICT(recipient_hash) DO UPDATE SET scope='marketing',reason='unsubscribe',source='inbound-opt-out'")
       .bind(senderHash,new Date().toISOString()).run();
+    await emailDb(env).prepare("UPDATE email_contact_profiles SET consent_status='opted_out',email_ciphertext=NULL,email_nonce=NULL,updated_at=? WHERE sender_hash=?").bind(new Date().toISOString(),senderHash).run();
     message.setReject("Unsubscribe recorded. Message content was not retained.");
     return;
   }
