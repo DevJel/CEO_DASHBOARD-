@@ -587,9 +587,14 @@ async function handleInbound(message, env) {
       await emailDb(env).prepare("INSERT INTO email_case_assignments (id,case_id,department,assignment_status,assigned_at) VALUES (?,?,?,'provisional',?)")
         .bind(crypto.randomUUID(),id,department,receivedAt).run();
     }
+    await audit(env,id,"email.queued_for_ai_evaluation_and_human_approval",{reason:"immediate_department_routing_and_ai_review",minimumResponseMinutes:5,acknowledgement:"immediate"});
+    try {
+      await env.EMAIL_QUEUE.send({caseId:id,stage:"evaluate"});
+    } catch {
+      await audit(env,id,"email.initial_evaluation_enqueue_failed",{errorCode:"queue_enqueue_failed"});
+      await notifyOps(env,"evaluation","queue_enqueue_failed",id);
+    }
     await sendAcknowledgement(id,env,receivedAt);
-    await audit(env,id,"email.queued_for_ai_evaluation_and_human_approval",{reason:"immediate_department_routing_and_ai_review",minimumResponseMinutes:5,acknowledgement:"attempted"});
-    await env.EMAIL_QUEUE.send({caseId:id,stage:"evaluate"});
   } catch (error) {
     await env.EMAIL_RAW.delete(rawKey).catch(()=>{});
     await emailDb(env).prepare("UPDATE email_ingress_receipts SET status='failed' WHERE provider_message_id=?").bind(providerId).run().catch(()=>{});
@@ -1096,6 +1101,23 @@ async function reviewApi(request,env,url) {
   }
   return Response.json({error:"Not found."},{status:404});
 }
+async function requeueStalledEvaluations(env) {
+  const cutoff = new Date(Date.now()-5*60*1000).toISOString();
+  const stale = await emailDb(env).prepare("SELECT id,status,updated_at FROM email_cases WHERE status IN ('queued','awaiting_mcp_connection','awaiting_ai_review') AND updated_at<? ORDER BY updated_at LIMIT 50").bind(cutoff).all();
+  for (const row of stale.results||[]) {
+    const at = new Date().toISOString();
+    const claim = await emailDb(env).prepare("UPDATE email_cases SET status='awaiting_ai_review',updated_at=? WHERE id=? AND status=? AND updated_at=?").bind(at,row.id,row.status,row.updated_at).run();
+    if (Number(claim?.meta?.changes||0)!==1) continue;
+    try {
+      await env.EMAIL_QUEUE.send({caseId:row.id,stage:"evaluate"});
+      await audit(env,row.id,"email.stalled_evaluation_requeued",{previousStatus:row.status,stalledSince:row.updated_at});
+    } catch {
+      await audit(env,row.id,"email.stalled_evaluation_requeue_failed",{errorCode:"queue_enqueue_failed"});
+      await notifyOps(env,"evaluation-requeue","queue_enqueue_failed",row.id);
+    }
+  }
+}
+
 async function escalateStaleReviews(env) {
   const slaMinutes = Math.max(5,Math.min(120,Number(env.GM_REVIEW_SLA_MINUTES)||30));
   const cutoff = new Date(Date.now()-slaMinutes*60000).toISOString();
@@ -1172,9 +1194,10 @@ export default {
       if(!status.ok) await notifyOps(env,"readiness","required_dependency_not_ready");
       const results=await Promise.allSettled([
         escalateStaleReviews(env),
+        requeueStalledEvaluations(env),
         emailDb(env).prepare("DELETE FROM email_thread_memory WHERE expires_at<=?").bind(new Date().toISOString()).run()
       ]);
-      for(let i=0;i<results.length;i++) if(results[i].status==="rejected") await notifyOps(env,i===0?"escalation":"memory_cleanup","scheduled_task_failed");
+      for(let i=0;i<results.length;i++) if(results[i].status==="rejected") await notifyOps(env,["escalation","evaluation_requeue","memory_cleanup"][i],"scheduled_task_failed");
     })());
   }
 };
