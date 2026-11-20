@@ -1,53 +1,61 @@
-# CEO_DASHBOARD_EMAILHANDLERS_WORKER — test environment
+# CEO_DASHBOARD_EMAILHANDLERS_WORKER
 
-Dedicated Operava inbound email worker. It must not be attached to the existing root-domain catch-all.
+Dedicated Operava email intake, triage, AI evaluation, departmental coordination and human approval service.
 
-- Worker: `CEO_DASHBOARD_EMAILHANDLERS_WORKER`
+- Logical service identifier: `CEO_DASHBOARD_EMAILHANDLERS_WORKER`
+- Cloudflare Worker slug: `ceo-dashboard-emailhandlers-worker`
 - Test recipient: `hello@testing.operavaglobal.com`
-- D1: `ceo-dashboard-email-handlers-test`
-- R2: `ceo-dashboard-email-handlers-test`
-- Queue: `ceo-dashboard-email-delay-test`
-- DLQ: `ceo-dashboard-email-delay-test-dlq`
-- MCP coordinator: `CEO_MCP` at the existing MCP Worker endpoint.
-- SES SMTP: existing Operava Secret Store bindings, unchanged and not copied into source.
+- Test-only routing; root-domain catch-all remains unchanged.
+- D1 case store, R2 text-only quarantine, Queue delay and dead-letter handling.
+- Workers AI evaluation playground; model output is advisory and draft-only.
+- CEO_MCP provides department operating context only; no CEO private memory access.
+- General Manager is the first approval authority. GM-unavailable or 30-minute timeout escalates to CEO Dashboard.
+- Employment verification requires HR + Compliance + GM/CEO approvals and separate consent/authority checks.
+- Each message receives an independent 8–18 minute minimum response gate.
+- Outbound responses use the existing Operava AWS SES SMTP host, port, region, username and password from Secrets Store, with department-specific From identities.
 
-## Test rules
+## Current process
 
-1. OTP, 2FA, MFA, password reset and authentication emails bypass department processing. They are forwarded immediately to the separately configured restricted OTP mailbox. Until that mailbox is supplied and configured, the Worker rejects OTP mail without storing or processing its content.
-2. Unsubscribe requests are hashed into the marketing suppression table; their content is not retained.
-3. Irrelevant marketing and high-confidence spam are rejected and not retained.
-4. Business messages are durably recorded in D1; raw MIME is placed in the dedicated test R2 quarantine bucket.
-5. Eligible acknowledgements are queued with an independently selected delay between 8 and 18 minutes. The queue message itself carries that delay; the Worker does not use a shared batch send time.
-6. Employment verification, applicant status, compliance/legal matters, pricing/quotes/contracts, finance and attachment-bearing messages are held for human review. They are not auto-replied to merely because the delay expires.
-7. Department context is retrieved from CEO_MCP before an automatic response. If MCP is unavailable, the response is held/retried rather than sent without coordination.
-8. Outbound email uses the existing AWS SES SMTP host, port, region, username and password from Cloudflare Secrets Store. Department-specific verified From addresses are selected by category.
+1. OTP/security messages are forwarded to the restricted OTP mailbox before storage, AI, MCP or ordinary queue processing.
+2. Unsubscribe messages are suppressed using a one-way sender hash; message content is discarded.
+3. Irrelevant marketing and high-confidence spam are rejected without content retention.
+4. Business email is routed to the responsible departments and recorded as an idempotent case.
+5. Unscanned attachment bytes are not stored; only safe message text and attachment-presence metadata are retained.
+6. Each case is delayed independently by 8–18 minutes before AI evaluation begins.
+7. The Worker obtains limited department context from CEO_MCP, redacts identifiers, and runs AI evaluation.
+8. AI produces a summary, risk flags, missing checks, next-step recommendation and draft only.
+9. GM and any required department reviewers approve the exact draft hash. If GM cannot handle it, the case escalates to CEO review.
+10. AWS SES sends only after all approvals and the minimum delay gate are satisfied.
 
-## Sender identities
+## Folder layout
 
-- Recruitment/application: talents@operavaglobal.com
-- Employment verification: hr@operavaglobal.com
-- Compliance: compliance@operavaglobal.com
-- Partnerships/service-provider offers: partnerships@operavaglobal.com
-- Customer service, service enquiries and technical support: cs@operavaglobal.com
-- VIP-specific communication: client.vip@operavaglobal.com (reserved; not used by generic auto-acknowledgements)
+```text
+workers/CEO_DASHBOARD_EMAILHANDLERS_WORKER/
+├── src/
+│   ├── index.js             # Email intake, queue consumer, review API and SES delivery
+│   ├── ai-review.js         # Redacted AI evaluation; no tools or actions
+│   └── reviewer-auth.js     # Cloudflare Access JWT and role validation
+├── migrations/
+│   ├── 0002_ai_gm_ceo_review.sql
+│   └── 0003_verified_contact_reuse.sql
+├── docs/
+│   ├── PROCESS-FLOW.md      # Mermaid architecture and department workflow
+│   ├── API.md               # API and reviewer permissions
+│   ├── SECURITY.md           # Privacy and data protection
+│   └── OPERATIONS.md         # Deployment and test runbook
+├── wrangler.jsonc
+└── README.md
+```
 
+## Read the complete documentation
 
+- [Process flow and Mermaid diagrams](docs/PROCESS-FLOW.md)
+- [API contracts and review roles](docs/API.md)
+- [Security and privacy controls](docs/SECURITY.md)
+- [Deployment and operations](docs/OPERATIONS.md)
 
-## Restricted CEO_MCP connection and OTP mailbox
+## Important release gates
 
-The Worker has been deployed with SES credentials from the Operava Secret Store. CEO_MCP is a separate Cloudflare account, so its Secrets Store secret cannot be bound directly across accounts. The dedicated integration endpoint is deployed in CEO_MCP, but it remains fail-closed until the same newly generated, high-entropy token is added in both stores:
+The test Worker is deployed and its D1/R2/Queue/AI/SES bindings are configured. Human review is fail-closed until the Access team domain/audience and GM/CEO role directory are configured. OTP forwarding remains disabled until the approved restricted mailbox is supplied. CEO_MCP department context remains held until the same high-entropy service token is configured in both Cloudflare accounts. Do not send OTPs to the test address before its forwarding mailbox is active.
 
-- Cloudflare account **IM THE CEO MCP**, store `5ee7e9a0c61143849ce9e226fdd30393`: secret name `EMAIL_HANDLER_TOKEN` (Workers scope)
-- Cloudflare account **Jelvan - Business - Operava**, store `d788b8e2a7124ed4983520b7cf9c8357`: secret name `CEO_MCP_EMAIL_HANDLER_TOKEN` (Workers scope)
-
-Use a password-manager generated random value and enter the same value in both stores. Do not send the value in chat. After that, bind `EMAIL_HANDLER_TOKEN` to the CEO_MCP Worker and `MCP_TOKEN` to this Worker. Until both bindings exist, accepted emails are held in `awaiting_mcp_connection` after their individual delay; they are not sent without departmental coordination.
-
-OTP/2FA/password-reset messages bypass MCP, AI and ordinary case storage. They require the exact restricted forwarding mailbox to be configured as `OTP_FORWARD_TO`. Until configured, OTP messages are rejected without being stored or processed. Do not use the test address for OTP testing yet.
-
-Cloudflare requires lowercase Worker slugs. The deployed slug is `ceo-dashboard-emailhandlers-worker`; the logical service identifier remains `CEO_DASHBOARD_EMAILHANDLERS_WORKER`.
-
-## Test mode
-
-Only the exact address `hello@testing.operavaglobal.com` should route to this Worker. Existing `operavaglobal.com` and `tech.operavaglobal.com` rules must remain unchanged. The existing root catch-all is intentionally not modified.
-
-Before production rollout, complete OTP mailbox configuration, attachment malware scanning, reviewer identity/approval APIs, department-specific permissions, retention policy and delivery/bounce/complaint webhook handling. No automated employment disclosure, legal decision, pricing approval, payment change or contractual commitment is allowed.
+The current Worker has no authority to send a reply until a valid GM/CEO decision and any category-specific approvals are recorded. No AI-only decision or send is permitted.
