@@ -31,6 +31,21 @@ Dedicated Operava inbound email worker. It must not be attached to the existing 
 - Customer service, service enquiries and technical support: cs@operavaglobal.com
 - VIP-specific communication: client.vip@operavaglobal.com (reserved; not used by generic auto-acknowledgements)
 
+
+
+## Restricted CEO_MCP connection and OTP mailbox
+
+The Worker has been deployed with SES credentials from the Operava Secret Store. CEO_MCP is a separate Cloudflare account, so its Secrets Store secret cannot be bound directly across accounts. The dedicated integration endpoint is deployed in CEO_MCP, but it remains fail-closed until the same newly generated, high-entropy token is added in both stores:
+
+- Cloudflare account **IM THE CEO MCP**, store `5ee7e9a0c61143849ce9e226fdd30393`: secret name `EMAIL_HANDLER_TOKEN` (Workers scope)
+- Cloudflare account **Jelvan - Business - Operava**, store `d788b8e2a7124ed4983520b7cf9c8357`: secret name `CEO_MCP_EMAIL_HANDLER_TOKEN` (Workers scope)
+
+Use a password-manager generated random value and enter the same value in both stores. Do not send the value in chat. After that, bind `EMAIL_HANDLER_TOKEN` to the CEO_MCP Worker and `MCP_TOKEN` to this Worker. Until both bindings exist, accepted emails are held in `awaiting_mcp_connection` after their individual delay; they are not sent without departmental coordination.
+
+OTP/2FA/password-reset messages bypass MCP, AI and ordinary case storage. They require the exact restricted forwarding mailbox to be configured as `OTP_FORWARD_TO`. Until configured, OTP messages are rejected without being stored or processed. Do not use the test address for OTP testing yet.
+
+Cloudflare requires lowercase Worker slugs. The deployed slug is `ceo-dashboard-emailhandlers-worker`; the logical service identifier remains `CEO_DASHBOARD_EMAILHANDLERS_WORKER`.
+
 ## Test mode
 
 Only the exact address `hello@testing.operavaglobal.com` should route to this Worker. Existing `operavaglobal.com` and `tech.operavaglobal.com` rules must remain unchanged. The existing root catch-all is intentionally not modified.
