@@ -20,7 +20,7 @@ npx wrangler deploy --dry-run --config workers/CEO_DASHBOARD_EMAILHANDLERS_WORKE
 npx wrangler deploy --config workers/CEO_DASHBOARD_EMAILHANDLERS_WORKER/wrangler.jsonc
 ```
 
-Apply migrations in order to the isolated test database. Migration 0001 is the existing baseline schema, 0002 adds AI/approval/escalation records, and 0003 adds time-limited verified-contact reuse. The live test D1 has already received the 0002 and 0003 schema changes.
+Apply migrations in order to the isolated test database. Migration 0001 is the baseline schema, 0002 adds AI/approval/escalation records, 0003 adds time-limited verified-contact reuse, and 0004 adds append-only employment-verification evidence. The live test D1 has received migrations 0002, 0003 and 0004.
 
 ## Required bindings
 
@@ -58,7 +58,7 @@ Do not enable production aliases until:
 - GM and CEO Access identities are configured in the reviewer role map.
 - The CEO Dashboard Access team domain and audience are configured in this Worker.
 - The OTP forwarding mailbox is confirmed and tested.
-- The CEO Dashboard UI proxy and review queue integration are deployed and Access policies allow the intended GM/CEO reviewers.
+- The CEO Dashboard UI proxy and review queue integration are committed in the repository; the CEO Dashboard Cloudflare account is not available in the current deployment connection, so that Worker still requires its own deployment. Access policies must allow the intended GM/CEO reviewers.
 - Malware scanning, retention/deletion, bounce/complaint handling and end-to-end delivery tests are completed.
 
 The existing root-domain catch-all must remain unchanged. Only the exact test recipient is routed to this Worker.
