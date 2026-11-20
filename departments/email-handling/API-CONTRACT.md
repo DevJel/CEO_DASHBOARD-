@@ -10,6 +10,10 @@ All routes are behind the existing Cloudflare Access JWT verification and CEO al
 
 Returns policy version, department aliases, priority/SLA targets, allowed and prohibited employment-verification field names, and the current policy metadata. No email content or employee record is returned.
 
+### POST /api/email-policy/assess-inbound
+
+Accepts a department key, priority and boolean risk indicators. Returns the official department identity, first-response SLA target and escalation reasons. It does not ingest a message, persist a case, send email or determine final legal/compliance disposition.
+
 ### POST /api/email-policy/evaluate
 
 Accepts a structured employment-verification control assessment and returns one of APPROVED, REJECTED or MANUAL_REVIEW. It does not persist the case, issue an approval credential, retrieve employee data or send a message.
