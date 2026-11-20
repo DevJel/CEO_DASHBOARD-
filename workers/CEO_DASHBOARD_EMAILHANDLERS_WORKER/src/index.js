@@ -155,7 +155,7 @@ function categoryFor(to, subject, body, headers) {
   if (OTP.test(subject + " " + body) || /^(otp|security|authentication|auth|verify|verification)@/i.test(to) ||
       headers["x-operava-otp"] === "1" || headers["x-operava-security-message"] === "true" ||
       /^(otp|2fa|mfa|authentication|security-code)$/i.test(headers["x-operava-message-class"] || "")) return { category: "otp_security", disposition: "OTP_SECURITY_FORWARD", departments: [], priority: "critical", human: true };
-  if (UNSUBSCRIBE.test(subject) || UNSUBSCRIBE.test(body) || headers["list-unsubscribe"] || headers["list-unsubscribe-post"]) return { category: "marketing", disposition: "UNSUBSCRIBE_SUPPRESS_AND_DELETE", departments: [], priority: "medium", human: false };
+  if (UNSUBSCRIBE.test(subject) || UNSUBSCRIBE.test(body)) return { category: "marketing", disposition: "UNSUBSCRIBE_SUPPRESS_AND_DELETE", departments: [], priority: "medium", human: false };
   if (IRRELEVANT.test(text)) return { category: "marketing", disposition: "DROP_IRRELEVANT_MARKETING", departments: [], priority: "low", human: false };
   if (SPAM.test(text)) return { category: "marketing", disposition: "DROP_SPAM", departments: [], priority: "low", human: false };
   if (to.toLowerCase() === "client.vip@operavaglobal.com") return { category: "vip", disposition: "QUEUE_DEPARTMENT_REVIEW", departments: ["sales", "operations", "support"], priority: "high", human: false };
@@ -294,44 +294,12 @@ async function handleInbound(message, env) {
   const from = clean(message.from || headers.from || "");
   const to = clean(message.to || headers.to || "");
   const providerId = clean(headers["message-id"] || crypto.randomUUID());
-  const senderHash = await sha256(from);
-  const existing = await env.EMAIL_DB.prepare("SELECT scope FROM email_suppressions WHERE recipient_hash = ?").bind(senderHash).first();
-  const decision = categoryFor(to, subject, text, headers);
-
-  if (decision.disposition === "OTP_SECURITY_FORWARD") {
-    if (!env.OTP_FORWARD_TO) {
-      message.setReject("Secure OTP forwarding is not configured. Please retry later or contact the recipient by an approved channel.");
-      console.error("OTP message rejected because OTP_FORWARD_TO is not configured; content was not stored or processed.");
-      return;
-    }
-    await message.forward(env.OTP_FORWARD_TO);
-    return;
-  }
-  if (decision.disposition === "UNSUBSCRIBE_SUPPRESS_AND_DELETE") {
-    await env.EMAIL_DB.prepare("INSERT INTO email_suppressions (recipient_hash,scope,reason,source,created_at) VALUES (?,'marketing','unsubscribe','inbound-opt-out',?) ON CONFLICT(recipient_hash) DO UPDATE SET scope='marketing',reason='unsubscribe',source='inbound-opt-out'")
-      .bind(senderHash, new Date().toISOString()).run();
-    message.setReject("Unsubscribe recorded. Marketing email content has been discarded.");
-    return;
-  }
-  if (existing?.scope === "marketing" && decision.category === "marketing") {
-    message.setReject("Suppressed recipient. Marketing email content has been discarded.");
-    return;
-  }
-  if (decision.disposition === "DROP_SPAM" || decision.disposition === "DROP_IRRELEVANT_MARKETING") {
-    message.setReject("Unsolicited or irrelevant marketing email rejected.");
-    return;
-  }
-
-  const duplicate = await env.EMAIL_DB.prepare("SELECT id FROM email_cases WHERE provider_message_id = ?").bind(providerId).first();
-  if (duplicate?.id) return;
-  const id = crypto.randomUUID();
-  const delay = 8 + crypto.getRandomValues(new Uint32Array(1))[0] % 11;
-  const receivedAt = new Date().toISOString();
-  const dueAt = new Date(Date.now() + delay * 60000).toISOString();
-  const hasAttachment = /content-disposition:\s*attachment/i.test(raw) || /filename\s*=/i.test(raw);
-  const humanReview = decision.human || hasAttachment || decision.priority === "critical";
-  const rawKey = "quarantine/" + id + ".eml";
-  await env.EMAIL_RAW.put(rawKey, rawBuffer, { httpMetadata: { contentType: "message/rfc822" }, customMetadata: { caseId: id, senderHash, category: decision.category, attachmentDetected: String(hasAttachment) } });
+  const humanReview = true;
+  const rawKey = "quarantine/" + id + (hasAttachment ? ".txt" : ".eml");
+  const safeStoredBody = hasAttachment
+    ? encoder.encode("From: " + from + "\r\nTo: " + to + "\r\nSubject: " + subject.slice(0,500) + "\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n" + text + "\n\n[Attachment omitted from quarantine until malware scanning and secure review are enabled.]")
+    : rawBuffer;
+  await env.EMAIL_RAW.put(rawKey, safeStoredBody, { httpMetadata: { contentType: hasAttachment ? "text/plain" : "message/rfc822" }, customMetadata: { caseId: id, senderHash, category: decision.category, attachmentDetected: String(hasAttachment), attachmentStored: "false" } });
   try {
     const receipt = await env.EMAIL_DB.prepare("INSERT INTO email_ingress_receipts (provider_message_id,received_at,status,case_id) VALUES (?,?,'accepted',?) ON CONFLICT(provider_message_id) DO NOTHING RETURNING provider_message_id")
       .bind(providerId, receivedAt, id).first();
@@ -451,14 +419,21 @@ async function reviewApi(request,env,url) {
   if (!auth.ok) return Response.json({error:auth.error},{status:auth.status});
   const actor = auth.identity.email;
   if (request.method === "GET" && isQueue) {
-    const statuses = url.searchParams.get("status") === "all" ? "" : "WHERE status IN ('awaiting_gm_approval','awaiting_ceo_approval','awaiting_mcp_connection','awaiting_ai_review')";
-    const rows = await env.EMAIL_DB.prepare("SELECT id,sender,recipient,subject,received_at,category,departments_json,priority,status,ai_status,ai_risk,ai_summary,ai_next_step,response_due_at,escalation_reason FROM email_cases "+statuses+" ORDER BY CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,received_at LIMIT 100").all();
+    const statuses = url.searchParams.get("status") === "all" ? "1=1" : "status IN ('awaiting_gm_approval','awaiting_ceo_approval','awaiting_mcp_connection','awaiting_ai_review')";
+    const roleDepartment = {hr:"hr",compliance:"compliance",finance:"finance",sales:"sales",support:"support"};
+    const visible = roles.includes("gm") || roles.includes("ceo") ? "1=1" : roles.filter(role=>roleDepartment[role]).map(role=>"%"+JSON.stringify(roleDepartment[role])+"%").map(pattern=>"departments_json LIKE '"+pattern+"'").join(" OR ") || "0=1";
+    const rows = await env.EMAIL_DB.prepare("SELECT id,sender,recipient,subject,received_at,category,departments_json,priority,status,ai_status,ai_risk,ai_summary,ai_next_step,response_due_at,escalation_reason FROM email_cases WHERE ("+statuses+") AND ("+visible+") ORDER BY CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,received_at LIMIT 100").all();
     return Response.json({cases:rows.results||[],count:(rows.results||[]).length});
   }
   if (!caseMatch) return Response.json({error:"Not found."},{status:404});
   const [,caseId,action] = caseMatch;
   const row = await env.EMAIL_DB.prepare("SELECT * FROM email_cases WHERE id=?").bind(caseId).first();
   if (!row) return Response.json({error:"Case not found."},{status:404});
+  const roleDepartment = {hr:"hr",compliance:"compliance",finance:"finance",sales:"sales",support:"support"};
+  const isExecutiveReviewer = roles.includes("gm") || roles.includes("ceo");
+  const departments = JSON.parse(row.departments_json || "[]");
+  const canSeeDepartment = roles.some(role => roleDepartment[role] && departments.includes(roleDepartment[role]));
+  if (!isExecutiveReviewer && !canSeeDepartment) return Response.json({error:"This case is outside your department authorization."},{status:403});
   if (request.method === "GET" && !action) {
     const latest = await env.EMAIL_DB.prepare("SELECT * FROM email_ai_evaluations WHERE case_id=? ORDER BY created_at DESC LIMIT 1").bind(caseId).first();
     const approvals = await env.EMAIL_DB.prepare("SELECT approval_type,decision,approver_email,decision_at,content_sha256 FROM email_approvals WHERE case_id=? ORDER BY decision_at").bind(caseId).all();
@@ -498,8 +473,8 @@ async function reviewApi(request,env,url) {
     const decision = String(payload.decision||"approved").toLowerCase();
     const permitted = {gm:"gm",ceo:"ceo",hr:"hr",compliance:"compliance",finance:"finance",sales:"sales",support:"support"};
     if (!permitted[type] || !["approved","rejected","needs_changes"].includes(decision)) return Response.json({error:"Invalid approval type or decision."},{status:400});
-    if (!roles.includes(type) && !(type==="gm" && roles.includes("ceo")) && !(type==="ceo" && roles.includes("ceo"))) return Response.json({error:"Reviewer role does not match approval type."},{status:403});
-    if (type==="ceo" && row.status!=="awaiting_ceo_approval" && !roles.includes("gm")) return Response.json({error:"CEO approval is only available for escalated cases."},{status:409});
+    if (!roles.includes(type)) return Response.json({error:"Reviewer role does not match approval type."},{status:403});
+    if (type==="ceo" && row.status!=="awaiting_ceo_approval") return Response.json({error:"CEO approval is only available for escalated cases."},{status:409});
     const draftHash = await sha256Hex(row.response_draft||"");
     if (!row.response_draft || draftHash!==row.response_content_sha256) return Response.json({error:"Draft integrity check failed. Re-evaluate or edit the draft before approval."},{status:409});
     const at = new Date().toISOString();
