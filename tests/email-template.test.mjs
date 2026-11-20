@@ -17,7 +17,7 @@ test("SES email uses the mandatory Operava general template with department iden
   assert.match(html, /HR Coordination/);
   assert.match(html, /A1B2C3D4/);
   assert.match(html, /NICKA FROM OPERAVA/);
-  assert.match(html, /src="https:\/\/raw\.githubusercontent\.com\/DevJel\/CEO_DASHBOARD-\/main\/src\/brand\/HR%20SPECIALIST%20-%20Nicka\.webp"/);
+  assert.match(html, /src="https:\/\/ceo-dashboard-emailhandlers-worker\.jelvan-business-operava\.workers\.dev\/brand\/HR%20SPECIALIST%20-%20Nicka\.webp"/);
   assert.match(html, /hr@operavaglobal\.com/);
   assert.match(html, /mailto:hello@operavaglobal\.com/);
   assert.match(html, /&lt;Customer&gt;/);
