@@ -52,3 +52,23 @@ CREATE TRIGGER IF NOT EXISTS email_ai_evaluations_no_delete BEFORE DELETE ON ema
 BEGIN SELECT RAISE(ABORT, 'email_ai_evaluations is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS email_review_escalations_no_delete BEFORE DELETE ON email_review_escalations
 BEGIN SELECT RAISE(ABORT, 'email_review_escalations is append-only'); END;
+
+CREATE TRIGGER IF NOT EXISTS email_ai_evaluations_no_update
+BEFORE UPDATE ON email_ai_evaluations
+BEGIN SELECT RAISE(ABORT, 'email_ai_evaluations is append-only'); END;
+
+CREATE TRIGGER IF NOT EXISTS email_ai_evaluations_no_delete
+BEFORE DELETE ON email_ai_evaluations
+BEGIN SELECT RAISE(ABORT, 'email_ai_evaluations is append-only'); END;
+
+CREATE TRIGGER IF NOT EXISTS email_review_escalations_no_delete
+BEFORE DELETE ON email_review_escalations
+BEGIN SELECT RAISE(ABORT, 'email_review_escalations is append-only'); END;
+
+CREATE TRIGGER IF NOT EXISTS email_case_security_events_no_update
+BEFORE UPDATE ON email_case_security_events
+BEGIN SELECT RAISE(ABORT, 'email_case_security_events is append-only'); END;
+
+CREATE TRIGGER IF NOT EXISTS email_case_security_events_no_delete
+BEFORE DELETE ON email_case_security_events
+BEGIN SELECT RAISE(ABORT, 'email_case_security_events is append-only'); END;
