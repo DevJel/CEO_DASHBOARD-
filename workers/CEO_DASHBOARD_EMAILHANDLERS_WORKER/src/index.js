@@ -4,6 +4,7 @@ import { createUnsignedPdf } from "./pdf-document.js";
 import { evaluateEmail, sha256Hex } from "./ai-review.js";
 import { requireReviewer } from "./reviewer-auth.js";
 import { renderOperavaEmail } from "./email-template.js";
+import { readMcpBaseUrl } from "./mcp-config.js";
 
 const encoder = new TextEncoder();
 function emailDb(env) {
@@ -294,15 +295,6 @@ function cleanMessageId(value) {
 async function audit(env, caseId, type, details = {}) {
   await emailDb(env).prepare("INSERT INTO email_case_events (id,case_id,event_type,actor_type,actor_id,event_at,details_json) VALUES (?,?,?,?,?,?,?)")
     .bind(crypto.randomUUID(), caseId, type, "system", "CEO_DASHBOARD_EMAILHANDLERS_WORKER", new Date().toISOString(), JSON.stringify(details)).run();
-}
-async function readMcpBaseUrl(env) {
-  const raw = typeof env.MCP_URL?.get === "function" ? await env.MCP_URL.get() : env.MCP_URL;
-  if (typeof raw !== "string" || !raw.trim()) return null;
-  const parsed = new URL(raw.trim());
-  if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.search || parsed.hash || !["", "/"].includes(parsed.pathname)) {
-    throw new Error("CEO_MCP URL must be a trusted HTTPS origin without credentials, query or fragment.");
-  }
-  return parsed.origin;
 }
 async function getMcpContext(env, departments, category) {
   const [baseUrl, token] = await Promise.all([
