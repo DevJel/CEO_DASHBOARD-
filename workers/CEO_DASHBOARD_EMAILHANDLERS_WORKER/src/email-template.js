@@ -68,6 +68,6 @@ export function renderOperavaEmail({
     .replace("A clear message.<br><span style=\"color:#7C3AED;\">The OPERAVA standard.</span>",
       escapeHtml(department.name) + '<br><span style="color:#7C3AED;">Here to assist.</span>')
     .replace("OPERAVA TEAM", escapeHtml(String(senderName || (department.persona + " FROM OPERAVA")).toUpperCase()))
-    .replace("hello@operavaglobal.com", escapeHtml(department.email));
+    .split("hello@operavaglobal.com").join(escapeHtml(department.email));
   return html;
 }
