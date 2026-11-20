@@ -59,14 +59,18 @@ The current MCP Worker supplies live read projections for the overview, inbox, d
 
 ## Operava Global Email Handling Department
 
-The repository owns a separate department policy module at `src/departments/email-handling/` with its full governance and operating documentation under `departments/email-handling/`. This module is **local to the CEO Dashboard Worker and is not connected to the CEO MCP**. It has no MCP resource/tool calls, no MCP token dependency and no shared MCP database writes.
+The repository owns the email policy module at `src/departments/email-handling/` and governance documentation under `departments/email-handling/`. The live test intake is a separate Cloudflare Worker with logical identifier `CEO_DASHBOARD_EMAILHANDLERS_WORKER` (deployed slug `ceo-dashboard-emailhandlers-worker`) in the Operava business Cloudflare account. It uses an isolated test D1 database, R2 quarantine bucket, delayed Queue and the existing Operava SES SMTP secrets.
 
-The local Access-protected backend currently exposes:
-- `GET /api/email-policy` — versioned policy, department aliases, SLA targets and employment-verification disclosure controls.
-- `POST /api/email-policy/assess-inbound` — deterministic department/SLA/risk escalation assessment; it does not receive or send email.
-- `POST /api/email-policy/evaluate` — employment-verification policy assessment. It deliberately cannot approve release because authenticated, persisted HR and Compliance approval evidence is not yet connected.
+The test Worker routes only `hello@testing.operavaglobal.com`; the existing root-domain catch-all is unchanged. It assigns department cases, records audit events and applies a random 8–18 minute delay to eligible routine replies. OTP/security messages bypass ordinary processing; unsubscribes and irrelevant marketing are discarded; sensitive/high-risk cases are held for human review.
 
-Full policy, workflows, templates, security requirements, proposed (not applied) SQL schema and implementation status are in `departments/email-handling/`. Actual mailbox ingestion, durable case management, employee/consent lookup, attachment scanning, outbound SES/Gmail delivery and SLA scheduling are not activated. Do not treat policy endpoints as a production email service or an authorization to disclose employee information.
+The separate `CEO_MCP` Worker now exposes a restricted `GET /v1/email/department-context` endpoint for the email-handler identity. It returns department-specific operating context and coordination guardrails only; it does not expose CEO private memory. The integration remains fail-closed until a dedicated shared token is created in both account Secret Stores and bound to both Workers.
+
+The local Access-protected dashboard backend continues to expose:
+- `GET /api/email-policy` — policy, aliases, SLAs and disclosure guardrails.
+- `POST /api/email-policy/assess-inbound` — deterministic department/SLA/risk assessment.
+- `POST /api/email-policy/evaluate` — employment-verification policy decision aid; it cannot release information without independently authenticated, persisted HR and Compliance approvals.
+
+The isolated test Worker is not yet a complete production mailroom. OTP forwarding mailbox configuration, shared MCP credential binding, end-to-end SMTP delivery verification, reviewer APIs/UI, attachment malware scanning, bounce/complaint handling and retention/deletion automation remain release gates. Do not disclose employee information or make contractual/legal/payment commitments automatically.
 
 ## Local validation
 
