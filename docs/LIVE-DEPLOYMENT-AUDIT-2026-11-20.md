@@ -39,7 +39,7 @@ Important differences from the repository current Turso-oriented Worker source/c
 - Live MCP_URL is currently a plain-text binding pointing at https://im-the-ceo-mcp-bridge.imtheceomcp.workers.dev.
 - Live MCP_TOKEN is a Secret Store binding in the Operava account, not the target MCP account Secret Store.
 - The MCP bridge workers.dev subdomain is disabled, so the configured Email Handler URL is not currently a verified reachable endpoint.
-- The source code reads env.MCP_URL as a string and calls .get() only on MCP_TOKEN. Converting MCP_URL to a Secrets Store binding requires a code change to resolve it with .get().
+- The source code has now been updated to accept either a Secrets Store MCP_URL binding (.get()) or the legacy string during staged migration, validate HTTPS origin form, and fail closed when missing. The deployed Worker still has the legacy plain-text binding; the repository wrangler.jsonc still needs the intended account-local Secret Store reference and value provisioned.
 - The current source wrangler.jsonc expects Turso, two R2 buckets, and additional settings; those do not match the live deployed binding inventory.
 
 Cross-account note: Cloudflare Secrets Store bindings are account-scoped. The Operava Email Handler cannot directly bind to the MCP account Secrets Store. If the Email Handler remains in Operava to receive operavaglobal.com mail, its MCP endpoint/token must be provisioned as an explicitly managed, least-privilege copy in the Operava account, or the inbound email architecture must be redesigned. Do not assume the target store secret is shared across accounts.
@@ -58,6 +58,7 @@ Cross-account note: Cloudflare Secrets Store bindings are account-scoped. The Op
 ## Audit status
 
 - MCP binding inventory: verified.
+- MCP Bearer authorization parser: corrected in the live Worker and source; regression test added to MCP CI.
 - MCP secret inventory: verified by names/status only; values not inspected.
 - Bridge service binding: verified; public workers.dev endpoint disabled.
 - Dashboard live deployment: not found in connected Cloudflare accounts.
