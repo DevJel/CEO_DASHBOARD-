@@ -13,7 +13,8 @@ const DEPARTMENT_SENDERS = {
   customer_service: "cs@operavaglobal.com",
   technical_support: "cs@operavaglobal.com",
   finance: "cs@operavaglobal.com",
-  general: "cs@operavaglobal.com"
+  general: "cs@operavaglobal.com",
+  vip: "client.vip@operavaglobal.com"
 };
 const TEAM = {
   recruitment: "Talent Acquisition",
@@ -26,7 +27,8 @@ const TEAM = {
   customer_service: "Customer Solutions",
   technical_support: "Technical Support",
   finance: "Finance",
-  general: "Customer Solutions"
+  general: "Customer Solutions",
+  vip: "VIP Client Services"
 };
 const RESPONSES = {
   recruitment: [
@@ -78,6 +80,11 @@ const RESPONSES = {
     "Thank you for contacting Operava Global. Your message has been received and is being directed to the team best placed to assist. If we need anything else to understand your request, we will let you know.",
     "Hello, and thank you for getting in touch. We have received your message and will make sure it reaches the appropriate team for review.",
     "We appreciate you reaching out to Operava Global. Your message is with our team for initial review, and we will follow up with the most relevant next step."
+  ],
+  vip: [
+    "Thank you for contacting Operava Global. Your message has been received and prioritized for review by our client services team. We appreciate your continued trust and will follow up with the most relevant next step.",
+    "Thank you for reaching out. Your message has been referred to our dedicated client services team for priority review. We will be in touch once the appropriate team has checked the details.",
+    "We appreciate your message and your continued partnership with Operava Global. Our client services team has received it and will coordinate the next update."
   ]
 };
 const UNSUBSCRIBE = /\b(unsubscribe|remove me|stop (?:sending|emailing)|opt[- ]out|do not contact me)\b/i;
@@ -109,12 +116,13 @@ function bodyText(rawBody) {
 }
 function categoryFor(to, subject, body, headers) {
   const text = (subject + " " + body).toLowerCase();
-  if (OTP.test(subject) || /^(otp|security|authentication|auth|verify|verification)@/i.test(to) ||
+  if (OTP.test(subject + " " + body) || /^(otp|security|authentication|auth|verify|verification)@/i.test(to) ||
       headers["x-operava-otp"] === "1" || headers["x-operava-security-message"] === "true" ||
       /^(otp|2fa|mfa|authentication|security-code)$/i.test(headers["x-operava-message-class"] || "")) return { category: "otp_security", disposition: "OTP_SECURITY_FORWARD", departments: [], priority: "critical", human: true };
   if (UNSUBSCRIBE.test(subject) || UNSUBSCRIBE.test(body) || headers["list-unsubscribe"]) return { category: "marketing", disposition: "UNSUBSCRIBE_SUPPRESS_AND_DELETE", departments: [], priority: "medium", human: false };
   if (IRRELEVANT.test(text)) return { category: "marketing", disposition: "DROP_IRRELEVANT_MARKETING", departments: [], priority: "low", human: false };
   if (SPAM.test(text)) return { category: "marketing", disposition: "DROP_SPAM", departments: [], priority: "low", human: false };
+  if (to.toLowerCase() === "client.vip@operavaglobal.com") return { category: "vip", disposition: "QUEUE_DEPARTMENT_REVIEW", departments: ["sales", "operations", "support"], priority: "high", human: false };
   if (/\b(application status|my application|applicant status|interview status|assessment status|screening status)\b/i.test(text)) return { category: "application_status", disposition: "QUEUE_DEPARTMENT_REVIEW", departments: ["hr"], priority: "medium", human: true };
   if (/\b(job application|apply for (?:a )?job|resume|curriculum vitae|\bcv\b|candidate|applicant|recruitment|vacancy|job opening|interview)\b/i.test(text)) return { category: "recruitment", disposition: "QUEUE_DEPARTMENT_REVIEW", departments: ["hr", "operations"], priority: "medium", human: true };
   if (/\b(employment verification|proof of employment|verify employment|employment certificate|certificate of employment|reference check|background check)\b/i.test(text)) return { category: "employment_verification", disposition: "QUEUE_DEPARTMENT_REVIEW", departments: ["hr", "compliance", "legal"], priority: "high", human: true };
@@ -207,7 +215,7 @@ async function smtpSend(env, to, from, subject, text) {
     const mime = [
       "From: Operava Global <" + from + ">",
       "To: <" + to + ">",
-      "Subject: " + subject.replace(/[\r\n]/g, " ").slice(0, 180),
+      "Subject: =?UTF-8?B?" + base64(subject.replace(/[\r\n]/g, " ").slice(0, 180)) + "?=",
       "Date: " + new Date().toUTCString(),
       "Message-ID: " + messageId,
       "MIME-Version: 1.0",
