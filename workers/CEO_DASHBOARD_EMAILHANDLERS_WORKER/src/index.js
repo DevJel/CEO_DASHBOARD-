@@ -487,7 +487,7 @@ async function handleQueued(batch, env) {
 async function reviewApi(request,env,url) {
   const path = url.pathname;
   const isQueue = path === "/api/review-queue";
-  const caseMatch = path.match(/^\/api\/cases\/([a-f0-9-]+)(?:\/(approve|gm-unavailable|ai-evaluate|draft|verify-contact))?$/i);
+  const caseMatch = path.match(/^\/api\/cases\/([a-f0-9-]+)(?:\/(approve|gm-unavailable|ai-evaluate|draft|verify-contact|verify-evidence))?$/i);
   const allowed = ["gm","ceo","hr","compliance","finance","sales","support","marketing"];
   const auth = await requireReviewer(request,env,allowed);
   if (!auth.ok) return Response.json({error:auth.error},{status:auth.status});
@@ -534,9 +534,10 @@ async function reviewApi(request,env,url) {
   if (request.method === "GET" && !action) {
     const latest = await env.EMAIL_DB.prepare("SELECT * FROM email_ai_evaluations WHERE case_id=? ORDER BY created_at DESC LIMIT 1").bind(caseId).first();
     const approvals = await env.EMAIL_DB.prepare("SELECT approval_type,decision,approver_email,decision_at,content_sha256 FROM email_approvals WHERE case_id=? ORDER BY decision_at").bind(caseId).all();
+    const evidence = await env.EMAIL_DB.prepare("SELECT evidence_type,verification_status,evidence_reference,verified_by,verified_at,expires_at,notes FROM email_verification_evidence WHERE case_id=? ORDER BY verified_at").bind(caseId).all();
     const rawObject = row.raw_object_key ? await env.EMAIL_RAW.get(row.raw_object_key) : null;
     const parsed = rawObject ? parseHeaders(await rawObject.text()) : {headers:{},body:""};
-    return Response.json({case:{id:row.id,sender:row.sender,recipient:row.recipient,subject:row.subject,receivedAt:row.received_at,category:row.category,departments:JSON.parse(row.departments_json||"[]"),priority:row.priority,status:row.status,aiStatus:row.ai_status,aiRisk:row.ai_risk,aiSummary:row.ai_summary,aiNextStep:row.ai_next_step,draft:row.response_draft,draftHash:row.response_content_sha256,requiredApprovals:requiredApprovalTypes(row.category),escalationReason:row.escalation_reason,identityCheckStatus:row.identity_check_status,bodyPreview:bodyText(parsed.body,parsed.headers).slice(0,6000)},aiEvaluation:latest,approvals:approvals.results||[]});
+    return Response.json({case:{id:row.id,sender:row.sender,recipient:row.recipient,subject:row.subject,receivedAt:row.received_at,category:row.category,departments:JSON.parse(row.departments_json||"[]"),priority:row.priority,status:row.status,aiStatus:row.ai_status,aiRisk:row.ai_risk,aiSummary:row.ai_summary,aiNextStep:row.ai_next_step,draft:row.response_draft,draftHash:row.response_content_sha256,requiredApprovals:requiredApprovalTypes(row.category),escalationReason:row.escalation_reason,identityCheckStatus:row.identity_check_status,bodyPreview:bodyText(parsed.body,parsed.headers).slice(0,6000)},aiEvaluation:latest,approvals:approvals.results||[],verificationEvidence:evidence.results||[]});
   }
   if (request.method !== "POST") return Response.json({error:"Method not allowed."},{status:405});
   const payload = await request.json().catch(()=>({}));
@@ -561,6 +562,7 @@ async function reviewApi(request,env,url) {
   }
   if (action === "verify-contact") {
     if (!roles.some(role=>["gm","ceo","hr","compliance","sales","support"].includes(role))) return Response.json({error:"Authorized reviewer role required."},{status:403});
+    if (["employment_verification","application_status"].includes(row.category) && !roles.some(role=>["gm","ceo","hr","compliance"].includes(role))) return Response.json({error:"HR, Compliance, GM or CEO role required for applicant or employment identity checks."},{status:403});
     const level = String(payload.level||"email_identity");
     if (!["email_identity","authorized_contact"].includes(level)) return Response.json({error:"Unsupported verification level."},{status:400});
     if (level==="authorized_contact" && !roles.some(role=>["hr","compliance","gm","ceo"].includes(role))) return Response.json({error:"HR, Compliance, GM or CEO role required for authorized-contact verification."},{status:403});
@@ -572,6 +574,22 @@ async function reviewApi(request,env,url) {
     await env.EMAIL_DB.prepare("UPDATE email_cases SET identity_check_status='verified_by_reviewer',updated_at=? WHERE id=?").bind(at,caseId).run();
     await audit(env,caseId,"email.sender_identity_verified",{level,validDays:days,verifiedBy:actor});
     return Response.json({ok:true,level,expiresAt:expiry,note:"This verifies the sender email identity only; legal authority, employee consent and sensitive disclosure approvals remain separate."});
+  }
+  if (action === "verify-evidence") {
+    if (!roles.some(role=>["hr","compliance","gm","ceo"].includes(role))) return Response.json({error:"HR, Compliance, GM or CEO role required."},{status:403});
+    const evidenceType = String(payload.evidenceType||"");
+    const verificationStatus = String(payload.verificationStatus||"");
+    const evidenceReference = String(payload.evidenceReference||"").trim().slice(0,160);
+    const allowedTypes = ["requester_authority","purpose","employee_consent","legal_basis","document_authenticity","document_integrity"];
+    if (row.category!=="employment_verification" || !allowedTypes.includes(evidenceType) || !["verified","not_applicable","rejected"].includes(verificationStatus) || !evidenceReference) return Response.json({error:"Invalid employment verification evidence record."},{status:400});
+    if (["employee_consent","legal_basis","requester_authority","purpose","document_authenticity","document_integrity"].includes(evidenceType) && !roles.some(role=>["hr","compliance"].includes(role))) return Response.json({error:"HR or Compliance must record verification evidence."},{status:403});
+    if (evidenceType==="legal_basis" && !roles.includes("compliance")) return Response.json({error:"Only Compliance may validate a legal basis."},{status:403});
+    const at = new Date().toISOString();
+    const expiresAt = payload.expiresAt ? new Date(payload.expiresAt).toISOString() : null;
+    await env.EMAIL_DB.prepare("INSERT INTO email_verification_evidence (id,case_id,evidence_type,verification_status,evidence_reference,verified_by,verified_at,expires_at,notes) VALUES (?,?,?,?,?,?,?,?,?)")
+      .bind(crypto.randomUUID(),caseId,evidenceType,verificationStatus,evidenceReference,actor,at,expiresAt,String(payload.notes||"").slice(0,500)).run();
+    await audit(env,caseId,"email.verification_evidence_recorded",{evidenceType,verificationStatus,recordedBy:actor});
+    return Response.json({ok:true,evidenceType,verificationStatus,note:"Only evidence reference and review outcome are stored; document contents and sensitive personal data are not copied into this record."});
   }
   if (action === "ai-evaluate") {
     if (!roles.includes("gm") && !roles.includes("ceo")) return Response.json({error:"GM or CEO role required."},{status:403});
@@ -601,6 +619,22 @@ async function reviewApi(request,env,url) {
     const departmentDone = required.filter(x=>x!=="gm").every(x=>approvedTypes.has(x));
     const gmDone = approvedTypes.has("gm") || (approvedTypes.has("ceo") && row.status==="awaiting_ceo_approval");
     if (departmentDone && gmDone) {
+      if (row.category==="application_status" && !["verified_by_reviewer","reused_verified_contact"].includes(row.identity_check_status)) {
+        return Response.json({error:"Applicant sender identity must be verified before sharing application-specific status.",missingEvidence:["verified_sender_identity"]},{status:409});
+      }
+      if (row.category==="employment_verification") {
+        const evidenceRows = await env.EMAIL_DB.prepare("SELECT evidence_type,verification_status FROM email_verification_evidence WHERE case_id=?").bind(caseId).all();
+        const evidence = evidenceRows.results||[];
+        const valid = type => evidence.some(item=>item.evidence_type===type && ["verified","not_applicable"].includes(item.verification_status));
+        const consentOrLegal = evidence.some(item=>["employee_consent","legal_basis"].includes(item.evidence_type) && item.verification_status==="verified");
+        const missing = [];
+        if(!valid("requester_authority")) missing.push("requester_authority");
+        if(!valid("purpose")) missing.push("verified_purpose");
+        if(!consentOrLegal) missing.push("employee_consent_or_legal_basis");
+        if(!valid("document_authenticity")) missing.push("document_authenticity_or_not_applicable");
+        if(!valid("document_integrity")) missing.push("document_integrity_or_not_applicable");
+        if(missing.length) return Response.json({error:"Employment verification cannot be released until all mandatory verification evidence is recorded.",missingEvidence:missing},{status:409});
+      }
       const due = row.response_due_at ? new Date(row.response_due_at).getTime() : Date.now();
       const delay = Math.max(0,Math.ceil((due-Date.now())/1000));
       await env.EMAIL_DB.prepare("UPDATE email_cases SET status='approved_pending_send',human_approval_status='approved',updated_at=? WHERE id=?").bind(at,caseId).run();
