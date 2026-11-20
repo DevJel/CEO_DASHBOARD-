@@ -3,6 +3,7 @@ import { tursoDb } from "./turso-db.js";
 import { createUnsignedPdf } from "./pdf-document.js";
 import { evaluateEmail, sha256Hex } from "./ai-review.js";
 import { requireReviewer } from "./reviewer-auth.js";
+import { renderOperavaEmail } from "./email-template.js";
 
 const encoder = new TextEncoder();
 function emailDb(env) {
@@ -378,9 +379,9 @@ async function smtpSend(env, to, from, subject, text, options = {}) {
     await command("RCPT TO:<" + to + ">", 250);
     await command("DATA", 354);
     const messageId = "<" + crypto.randomUUID() + "@operavaglobal.com>";
-    const html = "<!doctype html><html><body style=\"font-family:Arial,sans-serif;color:#252525;line-height:1.6\"><div style=\"max-width:640px;margin:auto;padding:24px\"><div style=\"font-weight:700;color:#b85b24\">OPERAVA GLOBAL</div><p>" + htmlEscape(text).replace(/\n/g, "<br>") + "</p></div></body></html>";
+    const html = renderOperavaEmail({bodyText:text,caseId:options.caseId||"",senderName:options.fromName||"OPERAVA GLOBAL",preheader:options.preheader||subject});
     const mime = [
-      "From: Operava Global <" + from + ">",
+      "From: =?UTF-8?B?" + base64(String(options.fromName||"OPERAVA GLOBAL").replace(/[\r\n]/g," ").slice(0,120)) + "?= <" + from + ">",
       "To: <" + to + ">",
       "Subject: =?UTF-8?B?" + base64(subject.replace(/[\r\n]/g, " ").slice(0, 180)) + "?=",
       "Date: " + new Date().toUTCString(),
@@ -637,7 +638,12 @@ async function sendApprovedCase(caseId,env,message) {
   let messageId;
   try {
     const recipientAddress = await decryptContactAddress(env,row.sender_ciphertext,row.sender_nonce);
-    messageId = await smtpSend(env,recipientAddress,from,row.response_subject||("Re: "+row.subject),row.response_draft,{inReplyTo:row.in_reply_to||row.provider_message_id,references:row.in_reply_to||row.provider_message_id});
+    const persona = PERSONAS[row.category] || PERSONAS.general;
+    const inquiryDate = new Date(row.received_at || Date.now());
+    const dateLabel = new Intl.DateTimeFormat("en-GB",{day:"2-digit",month:"long",year:"numeric",timeZone:"Asia/Manila"}).format(Number.isNaN(inquiryDate.getTime()) ? new Date() : inquiryDate);
+    const caseReference = String(caseId).replace(/[^a-z0-9]/gi,"").slice(0,8).toUpperCase() || "OPERAVA";
+    const caseSubject = "CASE ID: " + caseReference + " - " + dateLabel;
+    messageId = await smtpSend(env,recipientAddress,from,caseSubject,row.response_draft,{inReplyTo:row.in_reply_to||row.provider_message_id,references:row.in_reply_to||row.provider_message_id,caseId:caseReference,fromName:persona.nickname.toUpperCase()+" FROM OPERAVA",preheader:"An update regarding your Operava case "+caseReference+"."});
   } catch (error) {
     const failedAt = new Date().toISOString();
     await emailDb(env).prepare("UPDATE email_delivery_attempts SET status='outcome_unknown',error_code='smtp_outcome_unknown' WHERE id=?").bind(attemptId).run();
@@ -742,7 +748,7 @@ async function sendCampaignRecipient(campaignId,recipientId,env,message) {
       .replace(/\{\{department_alias\}\}/g,persona.alias)
       .replace(/\{\{unsubscribe_link\}\}/g,unsubscribeUrl);
     const from=persona.alias;
-    const messageId=await smtpSend(env,email,from,replace(template.subject_template),replace(template.body_template),{listUnsubscribe:unsubscribeUrl});
+    const messageId=await smtpSend(env,email,from,replace(template.subject_template),replace(template.body_template),{listUnsubscribe:unsubscribeUrl,fromName:persona.name.toUpperCase()+" FROM OPERAVA",preheader:"An update from Operava Global."});
     await emailDb(env).prepare("UPDATE email_campaign_recipients SET status='sent',provider_message_id=?,sent_at=? WHERE id=?").bind(messageId,new Date().toISOString(),recipientId).run();
     await campaignEvent(env,campaignId,"campaign.recipient_sent","system",{recipientHash:recipient.recipient_hash,providerMessageId:messageId});
   } catch {
