@@ -49,11 +49,18 @@ export function evaluateEmploymentVerification(input: EmploymentVerificationInpu
   if (input.integrity === "suspicious") return { status: "MANUAL_REVIEW", allowedFields: [], reason: "Document integrity indicators require manual review." };
   if (input.authenticity === "failed") return { status: "REJECTED", allowedFields: [], reason: "Document authenticity requirements were not met." };
   if (input.authenticity === "uncertain") return { status: "MANUAL_REVIEW", allowedFields: [], reason: "Document authenticity could not be reasonably established." };
+  const requested = [...new Set(input.requestedFields)];
+  const knownFields = new Set<string>([...EMPLOYMENT_VERIFICATION_ALLOWED_FIELDS, ...EMPLOYMENT_VERIFICATION_PROHIBITED_FIELDS]);
+  if (requested.length === 0 || requested.some(field => !knownFields.has(field))) {
+    return { status: "REJECTED", allowedFields: [], reason: "The requested information scope is empty or not recognized by the policy." };
+  }
+  const prohibitedFieldsRequested = requested.filter(field => (EMPLOYMENT_VERIFICATION_PROHIBITED_FIELDS as readonly string[]).includes(field));
+  if (prohibitedFieldsRequested.length > 0) {
+    return { status: "REJECTED", allowedFields: [], reason: "The request includes information prohibited from standard employment verification." };
+  }
   if (!input.hrApproval || !input.complianceApproval) return { status: "MANUAL_REVIEW", allowedFields: [], reason: "HR and Compliance approval are required before disclosure." };
   const allowed = new Set<string>(EMPLOYMENT_VERIFICATION_ALLOWED_FIELDS);
-  const requested = [...new Set(input.requestedFields)];
-  const prohibitedFieldsRequested = requested.filter(field => (EMPLOYMENT_VERIFICATION_PROHIBITED_FIELDS as readonly string[]).includes(field));
-  return { status: "APPROVED", allowedFields: requested.filter(field => allowed.has(field)), prohibitedFieldsRequested, reason: "All mandatory controls satisfied." };
+  return { status: "APPROVED", allowedFields: requested.filter(field => allowed.has(field)), prohibitedFieldsRequested: [], reason: "All mandatory controls satisfied." };
 }
 
 export interface InboundAssessment {
