@@ -1148,7 +1148,7 @@ async function escalateStaleReviews(env) {
   const cutoff = new Date(Date.now()-slaMinutes*60000).toISOString();
   const stale = await emailDb(env).prepare("SELECT id,response_content_sha256 FROM email_cases WHERE status='awaiting_gm_approval' AND updated_at < ? LIMIT 50").bind(cutoff).all();
   for (const row of stale.results||[]) {
-    const approved = await emailDb(env).prepare("SELECT id FROM email_approvals WHERE case_id=? AND approval_type='gm' AND decision='approved' AND content_sha256=? LIMIT 1").bind(row.id,row.response_content_sha256||"").first();
+    const approved = await emailDb(env).prepare("SELECT id FROM email_approvals WHERE case_id=? AND approval_type IN ('gm','auditor') AND decision='approved' AND content_sha256=? LIMIT 1").bind(row.id,row.response_content_sha256||"").first();
     if (approved?.id) continue;
     const at = new Date().toISOString();
     await emailDb(env).prepare("UPDATE email_cases SET status='awaiting_ceo_approval',escalation_reason='General Manager review SLA elapsed; escalated for CEO Dashboard decision.',updated_at=? WHERE id=? AND status='awaiting_gm_approval'").bind(at,row.id).run();
