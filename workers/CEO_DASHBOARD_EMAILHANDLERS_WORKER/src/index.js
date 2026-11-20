@@ -295,12 +295,24 @@ async function audit(env, caseId, type, details = {}) {
   await emailDb(env).prepare("INSERT INTO email_case_events (id,case_id,event_type,actor_type,actor_id,event_at,details_json) VALUES (?,?,?,?,?,?,?)")
     .bind(crypto.randomUUID(), caseId, type, "system", "CEO_DASHBOARD_EMAILHANDLERS_WORKER", new Date().toISOString(), JSON.stringify(details)).run();
 }
+async function readMcpBaseUrl(env) {
+  const raw = typeof env.MCP_URL?.get === "function" ? await env.MCP_URL.get() : env.MCP_URL;
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  const parsed = new URL(raw.trim());
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.search || parsed.hash || !["", "/"].includes(parsed.pathname)) {
+    throw new Error("CEO_MCP URL must be a trusted HTTPS origin without credentials, query or fragment.");
+  }
+  return parsed.origin;
+}
 async function getMcpContext(env, departments, category) {
-  if (!env.MCP_URL || !env.MCP_TOKEN) return { connected: false, contexts: [] };
-  const url = new URL("/v1/email/department-context", env.MCP_URL);
+  const [baseUrl, token] = await Promise.all([
+    readMcpBaseUrl(env),
+    env.MCP_TOKEN?.get?.()
+  ]);
+  if (!baseUrl || !token || token.startsWith("PENDING_")) return { connected: false, contexts: [] };
+  const url = new URL("/v1/email/department-context", baseUrl);
   url.searchParams.set("departments", departments.join(","));
   url.searchParams.set("category", category);
-  const token = await env.MCP_TOKEN.get();
   const response = await fetch(url, { headers: { authorization: "Bearer " + token, accept: "application/json" }, signal: AbortSignal.timeout(8000), redirect: "error" });
   if (!response.ok) throw new Error("CEO_MCP department-context request failed: HTTP " + response.status);
   const data = await response.json();
@@ -1053,7 +1065,7 @@ async function escalateStaleReviews(env) {
 }
 
 async function readiness(env) {
-  const [db, queue, smtp, reviewerMap, otpForwardTo, hashPepper, contactEncryptionKey, mcpToken, opsAlertTo] = await Promise.all([
+  const [db, queue, smtp, reviewerMap, otpForwardTo, hashPepper, contactEncryptionKey, mcpToken, mcpUrl, opsAlertTo] = await Promise.all([
     emailDb(env).prepare("SELECT 1 AS ok").first().then(x => Boolean(x?.ok)).catch(() => false),
     Promise.resolve(Boolean(env.EMAIL_QUEUE)),
     Promise.all([env.SES_SMTP_HOST.get(),env.SES_SMTP_PORT.get(),env.SES_SMTP_REGION.get(),env.SES_SMTP_USERNAME.get(),env.SES_SMTP_PASSWORD.get()]).then(x => x.every(Boolean)).catch(() => false),
@@ -1062,9 +1074,10 @@ async function readiness(env) {
     env.EMAIL_HASH_PEPPER?.get?.().then(value => Boolean(value && value.length>=32 && !value.startsWith("PENDING_"))).catch(() => false) || Promise.resolve(false),
     env.EMAIL_CONTACT_ENCRYPTION_KEY?.get?.().then(value => { try { return atob(value).length===32; } catch { return false; } }).catch(() => false) || Promise.resolve(false),
     env.MCP_TOKEN?.get?.().catch(() => "") || Promise.resolve(""),
+    readMcpBaseUrl(env).catch(() => null),
     env.EMAIL_OPS_ALERT_TO?.get?.().catch(() => "") || Promise.resolve("")
   ]);
-  const mcpConfigured = Boolean(env.MCP_URL && mcpToken && !mcpToken.startsWith("PENDING_"));
+  const mcpConfigured = Boolean(mcpUrl && mcpToken && !mcpToken.startsWith("PENDING_"));
   const aiConfigured = Boolean(env.AI && typeof env.AI.run==="function");
   const reviewerAuthConfigured = Boolean(env.ACCESS_TEAM_DOMAIN && env.ACCESS_AUD && reviewerMap);
   const otpForwardingConfigured = Boolean(otpForwardTo && !otpForwardTo.startsWith("PENDING_") && validEmail(otpForwardTo));
