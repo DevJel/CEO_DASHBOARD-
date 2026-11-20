@@ -23,12 +23,13 @@ The dashboard Worker must have `MCP_URL` and `MCP_TOKEN` Secrets Store bindings.
 - `GET /api/overview`
 - `GET /api/resources`
 - `GET /api/resource?uri=mcp://...`
+- `GET /api/report?id=...` — CEO-only report detail for approved-content exports; MCP verifies reviewer integrity.
 - `GET /api/tools`
 - `POST /api/tool` (read-only tool allowlist)
 - `GET /healthz` (liveness and binding-presence metadata only)
 
 ## Backend coverage
-The MCP Worker currently provides dashboard reads, MCP resource/tool discovery, CEO-only private-memory reads/writes, report submission/detail/review, approved DIOLE lesson storage, and audit reads. The other dashboard modules have database tables and dashboard summary projections, but their full create/update/close/action workflows are not yet enabled. Consequential actions remain disabled until preview/confirm/idempotency/audit flows and module-specific permissions are implemented.
+The MCP Worker currently provides dashboard reads, MCP resource/tool discovery, CEO-only private-memory reads/writes, report submission/detail/review, approved DIOLE lesson storage, and audit reads. The department directory and directive register now have CEO-only read projections. Other modules use bounded overview projections. Full create/update/close/action workflows remain disabled until preview/confirm/idempotency/audit flows and module-specific permissions are implemented. Consequential actions remain disabled until preview/confirm/idempotency/audit flows and module-specific permissions are implemented.
 
 ## Access prerequisite
 The dashboard code verifies Cloudflare Access JWT signatures and audience. The Access team domain and application audience must be configured in Worker vars and the Access application must be created with a CEO-only policy. Until those values and the Access app exist, dashboard API calls intentionally fail closed. Do not deploy an allow-all Access policy to make the UI appear connected.
