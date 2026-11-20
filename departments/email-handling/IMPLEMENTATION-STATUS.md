@@ -9,7 +9,7 @@
 - Exact inbound route for `hello@testing.operavaglobal.com`; the existing root-domain catch-all is unchanged.
 - Test D1 database, R2 quarantine bucket, delayed response queue and dead-letter queue.
 - Idempotent provider Message-ID handling, case records, department assignments, append-only events, suppression hashes and delivery-attempt schema.
-- Independent per-message response delay of 8–18 minutes for eligible routine messages.
+- Legacy deployed D1-backed test Worker still uses its earlier 8–18 minute delay. The updated Turso-backed source now implements immediate branded ticket acknowledgements, immediate evaluation enqueue, GM-or-Auditor approval and the five-minute/four-minute reply schedule; these source changes are not yet deployed.
 - Existing Operava SES SMTP host, port, region, username and password bound from the Operava Secrets Store; no credential values are in source.
 - Department-specific From mapping: `talents@`, `hr@`, `compliance@`, `partnerships@`, `cs@` and VIP `client.vip@` on the verified Operava domain.
 - OTP/security messages bypass MCP, AI and ordinary case storage; unsubscribe and irrelevant marketing content is discarded; attachments and high-risk categories are held for review.
@@ -28,7 +28,7 @@
 
 ## Current test behavior
 
-A normal, non-sensitive message sent to `hello@testing.operavaglobal.com` is routed to the Worker, classified, persisted to the isolated test D1/R2 resources and assigned to relevant departments. Eligible routine replies receive a random 8–18 minute queue delay. Until the restricted CEO_MCP token is bound, the Worker marks those cases `awaiting_mcp_connection` and does not send an uncoordinated reply. High-risk, applicant-status, employment-verification, finance and attachment-bearing cases are held for human review.
+The currently deployed Worker still uses its earlier D1/R2 configuration and legacy random 8–18 minute queue delay. It does not yet provide the new immediate ticket acknowledgement or five-minute/four-minute scheduling behavior. The new behavior is in the Turso-backed repository source only and must not be described as live until the required secrets/reviewer configuration are complete and the Worker is deployed and tested.
 
 Do not send OTPs, passwords, authentication codes or password-reset messages to the test address until the restricted OTP forwarding mailbox has been configured.
 
