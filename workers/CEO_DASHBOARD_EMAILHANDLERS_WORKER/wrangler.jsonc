@@ -86,6 +86,16 @@
       "binding": "MCP_TOKEN",
       "store_id": "d788b8e2a7124ed4983520b7cf9c8357",
       "secret_name": "CEO_MCP_EMAIL_HANDLER_TOKEN"
+    },
+    {
+      "binding": "EMAIL_REVIEWER_MAP",
+      "store_id": "d788b8e2a7124ed4983520b7cf9c8357",
+      "secret_name": "EMAIL_REVIEWER_MAP"
+    },
+    {
+      "binding": "OTP_FORWARD_TO",
+      "store_id": "d788b8e2a7124ed4983520b7cf9c8357",
+      "secret_name": "OTP_FORWARD_TO"
     }
   ],
   "ai": {
