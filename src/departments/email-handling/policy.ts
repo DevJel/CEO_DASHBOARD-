@@ -2,7 +2,9 @@ export const EMAIL_HANDLING_POLICY_VERSION = "1.0.0";
 
 export const DEPARTMENT_ALIASES = {
   human_resources: { name: "Human Resources Department", alias: "hr@operavaglobal.com" },
-  customer_experience: { name: "Customer Experience Department", alias: "support@operavaglobal.com" },
+  customer_experience: { name: "Customer Experience Department", alias: "cs@operavaglobal.com" },
+  talent_acquisition: { name: "Talent Acquisition Department", alias: "talents@operavaglobal.com" },
+  vip_client_services: { name: "VIP Client Services", alias: "client.vip@operavaglobal.com" },
   finance: { name: "Finance Department", alias: "finance@operavaglobal.com" },
   business_development: { name: "Business Development Department", alias: "partnerships@operavaglobal.com" },
   compliance: { name: "Compliance Department", alias: "compliance@operavaglobal.com" },
