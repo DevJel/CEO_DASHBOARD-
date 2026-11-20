@@ -35,9 +35,9 @@ export function renderOperavaEmail({ bodyText, caseId = "", senderName = "OPERAV
     @media only screen and (max-width:640px){
       .outer-pad{padding:0!important}
       .email-card{width:100%!important}
-      .hero-height{height:210px!important}
+      .hero-height{height:250px!important}
       .hero-wordmark{font-size:37px!important;letter-spacing:6px!important}
-      .main-pad{padding:38px 25px 34px!important}
+      .main-pad{padding:48px 25px 36px!important}
       .case-panel{padding:20px 12px!important}
     }
   </style>
@@ -48,10 +48,10 @@ export function renderOperavaEmail({ bodyText, caseId = "", senderName = "OPERAV
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#070710">
     <tr><td class="outer-pad" align="center" style="padding:34px 12px 45px;">
       <table role="presentation" class="email-card" width="640" cellpadding="0" cellspacing="0" border="0" bgcolor="#0b0915" style="width:100%;max-width:640px;background:#0b0915;overflow:hidden;border-radius:16px;border-collapse:separate;">
-        <tr><td class="hero hero-height" height="235" valign="middle" align="center" bgcolor="#000000" style="height:235px;text-align:center;border-radius:16px 16px 0 0;background-color:#000000;background-image:linear-gradient(180deg,rgba(0,0,0,0) 0%,rgba(0,0,0,.10) 34%,rgba(0,0,0,.55) 67%,#000000 100%),linear-gradient(90deg,#000000 0%,#34104f 16%,#6b258f 39%,#6b258f 61%,#34104f 84%,#000000 100%);">
+        <tr><td class="hero hero-height" height="285" valign="middle" align="center" bgcolor="#000000" style="height:285px;text-align:center;border-radius:16px 16px 0 0;background-color:#000000;background-image:linear-gradient(180deg,rgba(0,0,0,0) 0%,rgba(0,0,0,.10) 34%,rgba(0,0,0,.55) 67%,#000000 100%),linear-gradient(90deg,#000000 0%,#34104f 16%,#6b258f 39%,#6b258f 61%,#34104f 84%,#000000 100%);">
           <span class="hero-wordmark" style="display:block;padding:0 18px;color:#ffffff;font-family:Arial,Helvetica,sans-serif;font-size:49px;line-height:1.2;letter-spacing:9px;font-weight:800;text-align:center;">OPERAVA</span>
         </td></tr>
-        <tr><td class="main-pad" align="left" bgcolor="#000000" style="padding:48px 56px 42px;background:#000000;text-align:left;">
+        <tr><td class="main-pad" align="left" bgcolor="#000000" style="padding:55px 62px 48px;background:#000000;text-align:left;">
           <p style="margin:0 0 22px;color:#ffffff;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:20px;letter-spacing:3px;font-weight:700;text-align:center;">OPERAVA GLOBAL — OFFICIAL CORRESPONDENCE</p>
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:separate;background:#000000;">
             <tr><td class="case-panel" align="center" bgcolor="#000000" style="padding:22px 14px;background:#000000;">
@@ -62,7 +62,7 @@ export function renderOperavaEmail({ bodyText, caseId = "", senderName = "OPERAV
           <div style="padding-top:28px;">${content}</div>
           <p style="margin:24px 0 0;color:#bcb1d1;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:20px;text-align:left;">Sent by ${safeSender} on behalf of Operava Global Solutions.</p>
         </td></tr>
-        <tr><td class="footer" align="center" bgcolor="#210a3a" style="padding:38px 18px 48px;border-radius:0 0 16px 16px;background-color:#210a3a;background-image:linear-gradient(180deg,#000000 0%,#190b30 31%,#5e1cb0 70%,#bc9af4 100%);">
+        <tr><td class="footer" align="center" bgcolor="#210a3a" style="padding:43px 18px 61px;border-radius:0 0 16px 16px;background-color:#210a3a;background-image:linear-gradient(180deg,#000000 0%,#190b30 31%,#5e1cb0 70%,#bc9af4 100%);">
           <p style="margin:0 0 11px;font-size:12px;line-height:21px;letter-spacing:2.5px;font-weight:600;"><a href="https://www.operavaglobal.com/" target="_blank" style="color:#ffffff;text-decoration:none;">www.operavaglobal.com</a></p>
           <p style="margin:0;color:#ede3f7;font-size:11px;line-height:18px;">&copy; OPERAVA Global Solutions</p>
         </td></tr>
