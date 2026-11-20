@@ -664,7 +664,7 @@ async function evaluateCase(caseId, env) {
     .bind(ai.status,evaluation.risk,evaluation.summary,evaluation.recommended_next_step,draft,"Re: "+(row.subject||"Your message to Operava Global"),draftHash,at,caseId).run();
   await audit(env,caseId,"email.ai_evaluation_completed",{status:ai.status,risk:evaluation.risk,intent:evaluation.intent,confidence:evaluation.confidence,riskFlags:evaluation.risk_flags,missingVerifications:evaluation.missing_verifications,departmentContextCount:coordinated.contexts.length});
   await audit(env,caseId,"email.department_coordination_plan_created",{departments:finalDepartments,createdAfterAiEvaluation:true});
-  await audit(env,caseId,"email.awaiting_general_manager_approval",{requiredApprovals:requiredApprovalTypes(row.category)});
+  await audit(env,caseId,"email.awaiting_executive_reviewer_approval",{reviewerGate:["gm","auditor"],requiredApprovals:requiredApprovalTypes(row.category)});
 }
 async function sendApprovedCase(caseId,env,message) {
   const row = await emailDb(env).prepare("SELECT * FROM email_cases WHERE id = ?").bind(caseId).first();
