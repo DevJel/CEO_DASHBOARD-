@@ -479,7 +479,10 @@ async function handleQueued(batch, env) {
       await evaluateCase(caseId,env);
       message.ack();
     } catch (error) {
-      console.error("Email workflow stage failed; queued retry.",{caseId,stage,error:String(error).slice(0,200)});
+      const at = new Date().toISOString();
+      await env.EMAIL_DB.prepare("UPDATE email_cases SET last_error_code=?,updated_at=? WHERE id=?").bind(stage==="send"?"send_pipeline_retry":"evaluation_pipeline_retry",at,caseId).run().catch(()=>{});
+      await audit(env,caseId,"email.queue_stage_failed",{stage,errorCode:stage==="send"?"send_pipeline_retry":"evaluation_pipeline_retry"});
+      console.error("Email workflow stage failed; queued retry.",{caseId,stage,errorCode:"workflow_stage_failed"});
       message.retry({delaySeconds:60});
     }
   }
@@ -488,14 +491,14 @@ async function reviewApi(request,env,url) {
   const path = url.pathname;
   const isQueue = path === "/api/review-queue";
   const caseMatch = path.match(/^\/api\/cases\/([a-f0-9-]+)(?:\/(approve|gm-unavailable|ai-evaluate|draft|verify-contact|verify-evidence))?$/i);
-  const allowed = ["gm","ceo","hr","compliance","finance","sales","support","marketing"];
+  const allowed = ["gm","ceo","hr","compliance","finance","sales","support","marketing","operations","engineering","legal","analytics"];
   const auth = await requireReviewer(request,env,allowed);
   if (!auth.ok) return Response.json({error:auth.error},{status:auth.status});
   const actor = auth.identity.email;
   const roles = auth.roles;
   if (request.method === "GET" && isQueue) {
-    const statuses = url.searchParams.get("status") === "all" ? "1=1" : "status IN ('awaiting_gm_approval','awaiting_ceo_approval','awaiting_mcp_connection','awaiting_ai_review')";
-    const roleDepartment = {hr:"hr",compliance:"compliance",finance:"finance",sales:"sales",support:"support",marketing:"marketing"};
+    const statuses = url.searchParams.get("status") === "all" ? "1=1" : "status IN ('queued','awaiting_gm_approval','awaiting_ceo_approval','awaiting_mcp_connection','awaiting_ai_review','approved_pending_send','delivery_reconciliation')";
+    const roleDepartment = {hr:"hr",compliance:"compliance",finance:"finance",sales:"sales",support:"support",marketing:"marketing",operations:"operations",engineering:"engineering",legal:"legal",analytics:"analytics"};
     const visible = roles.includes("gm") || roles.includes("ceo") ? "1=1" : roles.filter(role=>roleDepartment[role]).map(role=>"%"+JSON.stringify(roleDepartment[role])+"%").map(pattern=>"departments_json LIKE '"+pattern+"'").join(" OR ") || "0=1";
     const rows = await env.EMAIL_DB.prepare("SELECT id,sender,recipient,subject,received_at,category,departments_json,priority,status,ai_status,ai_risk,ai_summary,ai_next_step,response_due_at,escalation_reason FROM email_cases WHERE ("+statuses+") AND ("+visible+") ORDER BY CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,received_at LIMIT 100").all();
     return Response.json({cases:rows.results||[],count:(rows.results||[]).length});
@@ -512,6 +515,11 @@ async function reviewApi(request,env,url) {
     if (!allowedCategories.includes(category) || !["critical","high","medium","low"].includes(priority)) return Response.json({error:"Unsupported category or priority."},{status:400});
     const ai = await evaluateEmail(env,{category,priority,departments:[],subject,bodyText:bodyTextValue,fallbackDraft:"Thank you for contacting Operava Global. Your message has been received and will be reviewed by the appropriate team.",forceHumanReview:true});
     return Response.json({status:ai.status,mode:"evaluation-only",evaluation:ai.evaluation,automatedActionsPermitted:false});
+  }
+  if (request.method === "GET" && path === "/api/dead-letters") {
+    if (!roles.includes("gm") && !roles.includes("ceo")) return Response.json({error:"GM or CEO role required."},{status:403});
+    const rows = await env.EMAIL_DB.prepare("SELECT id,provider_message_id,failure_stage,error_code,attempts,first_failed_at,last_failed_at,resolved_at FROM email_dead_letters WHERE resolved_at IS NULL ORDER BY last_failed_at DESC LIMIT 100").all();
+    return Response.json({items:rows.results||[],count:(rows.results||[]).length});
   }
   if (request.method === "GET" && path === "/api/ai-playground") {
     return Response.json({
@@ -648,13 +656,16 @@ async function reviewApi(request,env,url) {
   return Response.json({error:"Not found."},{status:404});
 }
 async function escalateStaleReviews(env) {
-  const cutoff = new Date(Date.now()-30*60000).toISOString();
-  const stale = await env.EMAIL_DB.prepare("SELECT id FROM email_cases WHERE status='awaiting_gm_approval' AND updated_at < ? LIMIT 50").bind(cutoff).all();
+  const slaMinutes = Math.max(5,Math.min(120,Number(env.GM_REVIEW_SLA_MINUTES)||30));
+  const cutoff = new Date(Date.now()-slaMinutes*60000).toISOString();
+  const stale = await env.EMAIL_DB.prepare("SELECT id,response_content_sha256 FROM email_cases WHERE status='awaiting_gm_approval' AND updated_at < ? LIMIT 50").bind(cutoff).all();
   for (const row of stale.results||[]) {
+    const approved = await env.EMAIL_DB.prepare("SELECT id FROM email_approvals WHERE case_id=? AND approval_type='gm' AND decision='approved' AND content_sha256=? LIMIT 1").bind(row.id,row.response_content_sha256||"").first();
+    if (approved?.id) continue;
     const at = new Date().toISOString();
     await env.EMAIL_DB.prepare("UPDATE email_cases SET status='awaiting_ceo_approval',escalation_reason='General Manager review SLA elapsed; escalated for CEO Dashboard decision.',updated_at=? WHERE id=? AND status='awaiting_gm_approval'").bind(at,row.id).run();
     await env.EMAIL_DB.prepare("INSERT INTO email_review_escalations (id,case_id,from_role,to_role,reason,status,created_at) VALUES (?,?, 'system','ceo','General Manager review SLA elapsed.','open',?)").bind(crypto.randomUUID(),row.id,at).run();
-    await audit(env,row.id,"email.gm_review_timeout_escalated_to_ceo",{slaMinutes:30});
+    await audit(env,row.id,"email.gm_review_timeout_escalated_to_ceo",{slaMinutes});
   }
 }
 
