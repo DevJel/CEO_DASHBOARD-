@@ -697,7 +697,7 @@ async function sendApprovedCase(caseId,env,message) {
     const persona = PERSONAS[row.category] || PERSONAS.general;
     const inquiryDate = new Date(row.received_at || Date.now());
     const dateLabel = new Intl.DateTimeFormat("en-GB",{day:"2-digit",month:"long",year:"numeric",timeZone:"Asia/Manila"}).format(Number.isNaN(inquiryDate.getTime()) ? new Date() : inquiryDate);
-    const caseReference = String(caseId).replace(/[^a-z0-9]/gi,"").slice(0,8).toUpperCase() || "OPERAVA";
+    const caseReference = ticketNumber(caseId,row.received_at);
     const caseSubject = "CASE ID: " + caseReference + " - " + dateLabel;
     messageId = await smtpSend(env,recipientAddress,from,caseSubject,row.response_draft,{inReplyTo:row.in_reply_to||row.provider_message_id,references:row.in_reply_to||row.provider_message_id,caseId:caseReference,fromName:persona.nickname.toUpperCase()+" FROM OPERAVA",preheader:"An update regarding your Operava case "+caseReference+"."});
   } catch (error) {
@@ -911,7 +911,7 @@ async function reviewApi(request,env,url) {
   if (request.method === "GET" && isQueue) {
     const statuses = url.searchParams.get("status") === "all" ? "1=1" : "status IN ('queued','awaiting_gm_approval','awaiting_ceo_approval','awaiting_mcp_connection','awaiting_ai_review','approved_pending_send','delivery_reconciliation')";
     const roleDepartment = {hr:"hr",compliance:"compliance",finance:"finance",sales:"sales",support:"support",marketing:"marketing",operations:"operations",engineering:"engineering",legal:"legal",analytics:"analytics"};
-    const visible = roles.includes("gm") || roles.includes("ceo") ? "1=1" : roles.filter(role=>roleDepartment[role]).map(role=>"%"+JSON.stringify(roleDepartment[role])+"%").map(pattern=>"departments_json LIKE '"+pattern+"'").join(" OR ") || "0=1";
+    const visible = roles.includes("gm") || roles.includes("auditor") || roles.includes("ceo") ? "1=1" : roles.filter(role=>roleDepartment[role]).map(role=>"%"+JSON.stringify(roleDepartment[role])+"%").map(pattern=>"departments_json LIKE '"+pattern+"'").join(" OR ") || "0=1";
     const rows = await emailDb(env).prepare("SELECT id,sender,recipient,subject,received_at,category,departments_json,priority,status,ai_status,ai_risk,ai_summary,ai_next_step,response_due_at,escalation_reason FROM email_cases WHERE ("+statuses+") AND ("+visible+") ORDER BY CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,received_at LIMIT 100").all();
     return Response.json({cases:rows.results||[],count:(rows.results||[]).length});
   }
@@ -947,7 +947,7 @@ async function reviewApi(request,env,url) {
   const row = await emailDb(env).prepare("SELECT * FROM email_cases WHERE id=?").bind(caseId).first();
   if (!row) return Response.json({error:"Case not found."},{status:404});
   const roleDepartment = {hr:"hr",compliance:"compliance",finance:"finance",sales:"sales",support:"support"};
-  const isExecutiveReviewer = roles.includes("gm") || roles.includes("ceo");
+  const isExecutiveReviewer = roles.includes("gm") || roles.includes("auditor") || roles.includes("ceo");
   const departments = JSON.parse(row.departments_json || "[]");
   const canSeeDepartment = roles.some(role => roleDepartment[role] && departments.includes(roleDepartment[role]));
   if (!isExecutiveReviewer && !canSeeDepartment) return Response.json({error:"This case is outside your department authorization."},{status:403});
@@ -957,7 +957,7 @@ async function reviewApi(request,env,url) {
     const evidence = await emailDb(env).prepare("SELECT evidence_type,verification_status,evidence_reference,verified_by,verified_at,expires_at,notes FROM email_verification_evidence WHERE case_id=? ORDER BY verified_at").bind(caseId).all();
     const rawObject = row.raw_object_key ? await env.EMAIL_RAW.get(row.raw_object_key) : null;
     const parsed = rawObject ? parseHeaders(await rawObject.text()) : {headers:{},body:""};
-    return Response.json({case:{id:row.id,sender:row.sender,recipient:row.recipient,subject:row.subject,receivedAt:row.received_at,category:row.category,departments:JSON.parse(row.departments_json||"[]"),priority:row.priority,status:row.status,aiStatus:row.ai_status,aiRisk:row.ai_risk,aiSummary:row.ai_summary,aiNextStep:row.ai_next_step,draft:row.response_draft,draftHash:row.response_content_sha256,requiredApprovals:requiredApprovalTypes(row.category),escalationReason:row.escalation_reason,identityCheckStatus:row.identity_check_status,bodyPreview:bodyText(parsed.body,parsed.headers).slice(0,6000)},aiEvaluation:latest,approvals:approvals.results||[],verificationEvidence:evidence.results||[]});
+    return Response.json({case:{id:row.id,sender:row.sender,recipient:row.recipient,subject:row.subject,receivedAt:row.received_at,category:row.category,departments:JSON.parse(row.departments_json||"[]"),priority:row.priority,status:row.status,aiStatus:row.ai_status,aiRisk:row.ai_risk,aiSummary:row.ai_summary,aiNextStep:row.ai_next_step,draft:row.response_draft,draftHash:row.response_content_sha256,requiredApprovals:requiredApprovalTypes(row.category),reviewerGate:["gm","auditor"],escalationReason:row.escalation_reason,identityCheckStatus:row.identity_check_status,bodyPreview:bodyText(parsed.body,parsed.headers).slice(0,6000)},aiEvaluation:latest,approvals:approvals.results||[],verificationEvidence:evidence.results||[]});
   }
   if (request.method !== "POST") return Response.json({error:"Method not allowed."},{status:405});
   const payload = await request.json().catch(()=>({}));
