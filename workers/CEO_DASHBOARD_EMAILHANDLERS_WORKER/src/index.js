@@ -284,7 +284,12 @@ async function sha256(value, env) {
     : await crypto.subtle.digest("SHA-256", normalized);
   return [...new Uint8Array(hash)].map(b => b.toString(16).padStart(2, "0")).join("");
 }
-function clean(value) { return String(value || "").replace(/[\r\n<>]/g, " ").slice(0, 500); }
+function clean(value) { return String(value || "").replace(/[\r\n\x00-\x1f\x7f]/g, " ").trim().slice(0, 500); }
+function validEmail(value) { return /^[A-Z0-9.!#$%&'*+/=?^_\`{|}~-]+@[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?(?:\.[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?)+$/i.test(String(value||"")) && String(value).length<=254; }
+function cleanMessageId(value) {
+  const raw=String(value||"").replace(/[\r\n\x00-\x20\x7f]/g,"").replace(/[<>]/g,"");
+  return raw && raw.length<=250 && raw.includes("@") ? "<"+raw+">" : "";
+}
 async function audit(env, caseId, type, details = {}) {
   await emailDb(env).prepare("INSERT INTO email_case_events (id,case_id,event_type,actor_type,actor_id,event_at,details_json) VALUES (?,?,?,?,?,?,?)")
     .bind(crypto.randomUUID(), caseId, type, "system", "CEO_DASHBOARD_EMAILHANDLERS_WORKER", new Date().toISOString(), JSON.stringify(details)).run();
@@ -323,12 +328,16 @@ function responseText(category, senderName, contexts) {
 function htmlEscape(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 function base64(s) { return btoa(unescape(encodeURIComponent(s))); }
 async function smtpSend(env, to, from, subject, text, options = {}) {
+  const allowedFrom = new Set([...Object.values(DEPARTMENT_SENDERS),"executive@operavaglobal.com"]);
+  if (!validEmail(to) || !allowedFrom.has(String(from||"").toLowerCase())) throw new Error("SMTP address is not on the approved allowlist.");
+
   const [host, portRaw, region, username, password] = await Promise.all([
     env.SES_SMTP_HOST.get(), env.SES_SMTP_PORT.get(), env.SES_SMTP_REGION.get(),
     env.SES_SMTP_USERNAME.get(), env.SES_SMTP_PASSWORD.get()
   ]);
   const port = Number(portRaw);
   if (!host || ![465, 587].includes(port) || !region || !username || !password) throw new Error("SES SMTP configuration is incomplete or uses an unsupported port.");
+  if (region !== "ap-southeast-2" || host !== "email-smtp.ap-southeast-2.amazonaws.com") throw new Error("SES SMTP endpoint and region do not match the approved Sydney configuration.");
   const socket = connect({ hostname: host, port }, { secureTransport: port === 465 ? "on" : "starttls", allowHalfOpen: false });
   let active = socket;
   let reader = active.readable.getReader();
@@ -376,8 +385,8 @@ async function smtpSend(env, to, from, subject, text, options = {}) {
       "Subject: =?UTF-8?B?" + base64(subject.replace(/[\r\n]/g, " ").slice(0, 180)) + "?=",
       "Date: " + new Date().toUTCString(),
       "Message-ID: " + messageId,
-      ...(options.inReplyTo ? ["In-Reply-To: "+clean(options.inReplyTo)] : []),
-      ...(options.references ? ["References: "+clean(options.references)] : []),
+      ...(options.inReplyTo && cleanMessageId(options.inReplyTo) ? ["In-Reply-To: "+cleanMessageId(options.inReplyTo)] : []),
+      ...(options.references ? ["References: "+String(options.references).split(/\s+/).map(cleanMessageId).filter(Boolean).slice(-20).join(" ")] : []),
       ...(options.listUnsubscribe ? ["List-Unsubscribe: <"+clean(options.listUnsubscribe)+">","List-Unsubscribe-Post: List-Unsubscribe=One-Click"] : []),
       "MIME-Version: 1.0",
       "Content-Type: multipart/alternative; boundary=\"operava-" + messageId.slice(1, 20) + "\"",
@@ -404,6 +413,38 @@ async function smtpSend(env, to, from, subject, text, options = {}) {
     try { active.close(); } catch {}
   }
 }
+async function notifyOps(env, stage, errorCode, caseId = "") {
+  const key = "email-handler-alert:" + String(stage).replace(/[^a-z0-9_-]/gi,"_") + ":" + String(errorCode).replace(/[^a-z0-9_-]/gi,"_");
+  try {
+    if (env.EMAIL_ALERTS) {
+      if (await env.EMAIL_ALERTS.get(key)) return;
+      await env.EMAIL_ALERTS.put(key, new Date().toISOString(), { expirationTtl: 1800 });
+    }
+    const target = await env.EMAIL_OPS_ALERT_TO?.get?.().catch(() => "");
+    if (!validEmail(target)) {
+      console.error("Email handler operational alert has no valid owner destination.", {stage,errorCode});
+      return;
+    }
+    const from = env.OPS_ALERT_FROM || "executive@operavaglobal.com";
+    const body = [
+      "The Operava email handling service detected an operational issue.",
+      "",
+      "Worker: CEO_DASHBOARD_EMAILHANDLERS_WORKER",
+      "Mode: test",
+      "Stage: " + String(stage).slice(0,60),
+      "Error code: " + String(errorCode).slice(0,100),
+      caseId ? "Internal case reference: " + String(caseId).slice(0,80) : "",
+      "Detected at (UTC): " + new Date().toISOString(),
+      "",
+      "No customer email body, OTP, attachment, password, token or personal contact details are included.",
+      "Please review the Email Handling operational alerts and worker health in CEO Dashboard."
+    ].filter(Boolean).join("\n");
+    await smtpSend(env,target,from,"[Operava Email Handler] Operational attention required",body);
+  } catch {
+    console.error("Email handler alert delivery failed.", {stage,errorCode,alertDelivery:"unavailable"});
+  }
+}
+
 async function handleInbound(message, env) {
   const rawBuffer = await new Response(message.raw).arrayBuffer();
   const raw = decoder.decode(rawBuffer);
@@ -498,6 +539,7 @@ async function handleInbound(message, env) {
     await emailDb(env).prepare("UPDATE email_ingress_receipts SET status='failed' WHERE provider_message_id=?").bind(providerId).run().catch(()=>{});
     await emailDb(env).prepare("INSERT INTO email_dead_letters (id,provider_message_id,failure_stage,error_code,attempts,first_failed_at,last_failed_at) VALUES (?,?,?,'ingress_processing_failed',1,?,?)")
       .bind(crypto.randomUUID(),providerId,"ingress",receivedAt,new Date().toISOString()).run().catch(()=>{});
+    await notifyOps(env,"inbound","ingress_processing_failed",id);
     message.setReject("Operava email intake could not safely persist this message. Please retry later.");
     throw error;
   }
@@ -594,7 +636,7 @@ async function sendApprovedCase(caseId,env,message) {
   let messageId;
   try {
     const recipientAddress = await decryptContactAddress(env,row.sender_ciphertext,row.sender_nonce);
-    messageId = await smtpSend(env,recipientAddress,from,row.response_subject||("Re: "+row.subject),row.response_draft,{inReplyTo:row.in_reply_to||row.provider_message_id,references:row.thread_key||row.provider_message_id});
+    messageId = await smtpSend(env,recipientAddress,from,row.response_subject||("Re: "+row.subject),row.response_draft,{inReplyTo:row.in_reply_to||row.provider_message_id,references:row.in_reply_to||row.provider_message_id});
   } catch (error) {
     const failedAt = new Date().toISOString();
     await emailDb(env).prepare("UPDATE email_delivery_attempts SET status='outcome_unknown',error_code='smtp_outcome_unknown' WHERE id=?").bind(attemptId).run();
@@ -620,6 +662,7 @@ async function handleQueued(batch, env) {
       await emailDb(env).prepare("UPDATE email_cases SET last_error_code=?,updated_at=? WHERE id=?").bind(stage==="send"?"send_pipeline_retry":"evaluation_pipeline_retry",at,caseId).run().catch(()=>{});
       await audit(env,caseId,"email.queue_stage_failed",{stage,errorCode:stage==="send"?"send_pipeline_retry":"evaluation_pipeline_retry"});
       console.error("Email workflow stage failed; queued retry.",{caseId,stage,errorCode:"workflow_stage_failed"});
+      await notifyOps(env,stage||"queue","workflow_stage_failed",caseId);
       message.retry({delaySeconds:60});
     }
   }
@@ -971,6 +1014,25 @@ async function escalateStaleReviews(env) {
   }
 }
 
+async function readiness(env) {
+  const [db, queue, smtp, reviewerMap, otpForwardTo, hashPepper, contactEncryptionKey, mcpToken] = await Promise.all([
+    emailDb(env).prepare("SELECT 1 AS ok").first().then(x => Boolean(x?.ok)).catch(() => false),
+    Promise.resolve(Boolean(env.EMAIL_QUEUE)),
+    Promise.all([env.SES_SMTP_HOST.get(),env.SES_SMTP_PORT.get(),env.SES_SMTP_REGION.get(),env.SES_SMTP_USERNAME.get(),env.SES_SMTP_PASSWORD.get()]).then(x => x.every(Boolean)).catch(() => false),
+    env.EMAIL_REVIEWER_MAP?.get?.().then(value => { try { return Object.keys(JSON.parse(value||"{}")).length > 0; } catch { return false; } }).catch(() => false) || Promise.resolve(false),
+    env.OTP_FORWARD_TO?.get?.().catch(() => "") || Promise.resolve(""),
+    env.EMAIL_HASH_PEPPER?.get?.().then(value => Boolean(value && value.length>=32 && !value.startsWith("PENDING_"))).catch(() => false) || Promise.resolve(false),
+    env.EMAIL_CONTACT_ENCRYPTION_KEY?.get?.().then(value => { try { return atob(value).length===32; } catch { return false; } }).catch(() => false) || Promise.resolve(false),
+    env.MCP_TOKEN?.get?.().catch(() => "") || Promise.resolve("")
+  ]);
+  const mcpConfigured = Boolean(env.MCP_URL && mcpToken && !mcpToken.startsWith("PENDING_"));
+  const aiConfigured = Boolean(env.AI && typeof env.AI.run==="function");
+  const reviewerAuthConfigured = Boolean(env.ACCESS_TEAM_DOMAIN && env.ACCESS_AUD && reviewerMap);
+  const otpForwardingConfigured = Boolean(otpForwardTo && !otpForwardTo.startsWith("PENDING_") && validEmail(otpForwardTo));
+  const ready = db && queue && smtp && mcpConfigured && aiConfigured && reviewerAuthConfigured && otpForwardingConfigured && hashPepper && contactEncryptionKey;
+  return {ok:ready,database:db,databaseProvider:"turso",queue,smtp,mcpConfigured,aiConfigured,reviewerAuthConfigured,otpForwardingConfigured,hashPepperConfigured:hashPepper,contactEncryptionConfigured:contactEncryptionKey,mode:"test"};
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -986,22 +1048,8 @@ export default {
     }
     if (request.method === "GET" && url.pathname === "/healthz") return Response.json({ ok: true, worker: "CEO_DASHBOARD_EMAILHANDLERS_WORKER", mode: "test", mcpConfigured: Boolean(env.MCP_URL && env.MCP_TOKEN), aiConfigured: Boolean(env.AI) });
     if (request.method === "GET" && url.pathname === "/readyz") {
-      const [db, queue, smtp, reviewerMap, otpForwardTo, hashPepper, contactEncryptionKey, mcpToken] = await Promise.all([
-        emailDb(env).prepare("SELECT 1 AS ok").first().then(x => Boolean(x?.ok)).catch(() => false),
-        Promise.resolve(Boolean(env.EMAIL_QUEUE)),
-        Promise.all([env.SES_SMTP_HOST.get(), env.SES_SMTP_PORT.get(), env.SES_SMTP_REGION.get(), env.SES_SMTP_USERNAME.get(), env.SES_SMTP_PASSWORD.get()]).then(x => x.every(Boolean)).catch(() => false),
-        env.EMAIL_REVIEWER_MAP?.get?.().then(value => { try { return Object.keys(JSON.parse(value||"{}")).length > 0; } catch { return false; } }).catch(() => false) || Promise.resolve(false),
-        env.OTP_FORWARD_TO?.get?.().catch(() => "") || Promise.resolve(""),
-        env.EMAIL_HASH_PEPPER?.get?.().then(value=>Boolean(value)).catch(()=>false) || Promise.resolve(false),
-        env.EMAIL_CONTACT_ENCRYPTION_KEY?.get?.().then(value=>Boolean(value)).catch(()=>false) || Promise.resolve(false),
-        env.MCP_TOKEN?.get?.().catch(()=> "") || Promise.resolve("")
-      ]);
-      const mcpConfigured = Boolean(env.MCP_URL && mcpToken && !mcpToken.startsWith("PENDING_"));
-      const aiConfigured = Boolean(env.AI);
-      const reviewerAuthConfigured = Boolean(env.ACCESS_TEAM_DOMAIN && env.ACCESS_AUD && reviewerMap);
-      const otpForwardingConfigured = Boolean(otpForwardTo && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(otpForwardTo));
-      const ready = db && queue && smtp && mcpConfigured && aiConfigured && reviewerAuthConfigured && otpForwardingConfigured && hashPepper && contactEncryptionKey;
-      return Response.json({ ok: ready, database: db, databaseProvider:"turso", queue, smtp, mcpConfigured, aiConfigured, reviewerAuthConfigured, otpForwardingConfigured, hashPepperConfigured:Boolean(hashPepper), contactEncryptionConfigured:Boolean(contactEncryptionKey), mode: "test" }, { status: ready ? 200 : 503 });
+      const status = await readiness(env);
+      return Response.json(status, { status: status.ok ? 200 : 503, headers: {"cache-control":"no-store"} });
     }
     if (url.pathname === "/api/review-queue" || url.pathname === "/api/dead-letters" || url.pathname === "/api/ai-playground" || url.pathname === "/api/ai-playground/evaluate" || /^\/api\/cases\//.test(url.pathname)) return reviewApi(request,env,url);
     return new Response("Not found", { status: 404 });
@@ -1009,9 +1057,14 @@ export default {
   async email(message, env) { await handleInbound(message, env); },
   async queue(batch, env) { await handleQueued(batch, env); },
   async scheduled(controller,env,ctx) {
-    ctx.waitUntil(Promise.all([
-      escalateStaleReviews(env),
-      emailDb(env).prepare("DELETE FROM email_thread_memory WHERE expires_at<=?").bind(new Date().toISOString()).run()
-    ]));
+    ctx.waitUntil((async()=>{
+      const status=await readiness(env).catch(()=>({ok:false}));
+      if(!status.ok) await notifyOps(env,"readiness","required_dependency_not_ready");
+      const results=await Promise.allSettled([
+        escalateStaleReviews(env),
+        emailDb(env).prepare("DELETE FROM email_thread_memory WHERE expires_at<=?").bind(new Date().toISOString()).run()
+      ]);
+      for(let i=0;i<results.length;i++) if(results[i].status==="rejected") await notifyOps(env,i===0?"escalation":"memory_cleanup","scheduled_task_failed");
+    })());
   }
 };
