@@ -48,6 +48,8 @@ Treat these files as the approved branding baseline. Any global color, header, f
 
 ## Mandatory sender signature block
 - Every General and Department template places a portrait-based sender signature immediately before the dark OPERAVA footer.
-- Portraits are served from the repository's `src/brand/*.webp` assets. Each department uses its matching approved image; General Communications uses `General Manager - Jelvan.webp`.
+- Portraits are bundled under `workers/CEO_DASHBOARD_EMAILHANDLERS_WORKER/public/brand/` from the matching `src/brand/` source files and served through the Worker `/brand/` route. This keeps image URLs publicly readable without exposing the private GitHub repository.
 - Keep the signature table-based with inline styles for email-client compatibility. Preserve the 88px portrait, purple sender name, role, department email, and website link.
 - The Worker renderer resolves the department from the sender identity and inserts the matching portrait automatically. Do not trust a display name alone to authorize the actual SMTP `From` address.
+
+- **Source asset format note:** the files are named `.webp`, but inspection of their binary signatures shows JPEG data. The Worker therefore serves them with `Content-Type: image/jpeg` so email clients decode them correctly. Convert the source images to true WebP before changing that response header.
