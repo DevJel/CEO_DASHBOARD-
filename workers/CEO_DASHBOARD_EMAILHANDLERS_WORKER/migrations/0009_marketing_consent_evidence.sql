@@ -1,0 +1,1 @@
+ALTER TABLE email_contact_profiles ADD COLUMN marketing_consent_evidence_ref TEXT;
