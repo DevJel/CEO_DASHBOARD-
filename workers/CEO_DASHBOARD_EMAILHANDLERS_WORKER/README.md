@@ -59,6 +59,7 @@ Generated documents are PDF only, unsigned, reference-numbered and independently
 - src/ai-review.js — redacted AI evaluation, draft only
 - src/reviewer-auth.js — Access JWT and role validation
 - src/turso-db.js — parameterized Turso HTTP adapter
+- migrations/0008_encrypted_case_senders.sql — encrypts case sender addresses; reviewer views show a masked address
 - src/pdf-document.js — unsigned verifiable PDF generation
 - migrations/0001–0007 — database schema history
 - templates/ — department email templates
