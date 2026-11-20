@@ -21,6 +21,7 @@ GM and WQC reviewer runtimes connect separately to MCP. The dashboard browser ca
 - GET /api/resources: MCP resource discovery.
 - GET /api/resource?uri=mcp://...: strict resource allowlist; private memory has no-store.
 - GET /api/tools: approved tool discovery.
+- GET /api/report?id=...: fetch a single report through the MCP report-detail route; approved exports re-check GM/WQC reviewer roles.
 - POST /api/tool: read-only tool allowlist only.
 
 ## Synchronization and duplicate prevention
