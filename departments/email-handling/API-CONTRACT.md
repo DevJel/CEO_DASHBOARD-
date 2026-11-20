@@ -1,6 +1,6 @@
 # CEO Dashboard Email Handling API Contract
 
-**Service boundary:** CEO Dashboard Worker only. This module is not connected to the CEO MCP.
+**Service boundary:** policy endpoints remain on the CEO Dashboard Worker. The separate `CEO_DASHBOARD_EMAILHANDLERS_WORKER` handles test-domain ingress and calls the restricted `CEO_MCP` department-context endpoint when its dedicated integration credential is configured. The email Worker cannot access CEO private memory.
 
 All routes are behind the existing Cloudflare Access JWT verification and CEO allowlist. Department-level actions must later use explicit server-side authorization scopes; CEO dashboard access alone must not be treated as permission to view all employee records.
 
