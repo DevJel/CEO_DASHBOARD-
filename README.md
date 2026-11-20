@@ -61,7 +61,7 @@ The current MCP Worker supplies live read projections for the overview, inbox, d
 
 ## Operava Global Email Handling Department
 
-The repository owns the email policy module at `src/departments/email-handling/` and governance documentation under `departments/email-handling/`. The live test intake is a separate Cloudflare Worker with logical identifier `CEO_DASHBOARD_EMAILHANDLERS_WORKER` (deployed slug `ceo-dashboard-emailhandlers-worker`) in the Operava business Cloudflare account. It uses an isolated test D1 database, R2 quarantine bucket, delayed Queue and the existing Operava SES SMTP secrets.
+The repository owns the email policy module at `src/departments/email-handling/` and governance documentation under `departments/email-handling/`. The dedicated test email service now lives in `workers/CEO_DASHBOARD_EMAILHANDLERS_WORKER/`, with its own AI evaluation, GM approval and CEO escalation flow. See that Worker's README and docs for deployment and release gates. The live test intake is a separate Cloudflare Worker with logical identifier `CEO_DASHBOARD_EMAILHANDLERS_WORKER` (deployed slug `ceo-dashboard-emailhandlers-worker`) in the Operava business Cloudflare account. It uses an isolated test D1 database, R2 quarantine bucket, delayed Queue and the existing Operava SES SMTP secrets.
 
 The test Worker routes only `hello@testing.operavaglobal.com`; the existing root-domain catch-all is unchanged. It assigns department cases, records audit events and applies a random 8–18 minute delay to eligible routine replies. OTP/security messages bypass ordinary processing; unsubscribes and irrelevant marketing are discarded; sensitive/high-risk cases are held for human review.
 
