@@ -17,6 +17,9 @@ test("SES email uses the mandatory Operava general template with department iden
   assert.match(html, /HR Coordination/);
   assert.match(html, /A1B2C3D4/);
   assert.match(html, /NICKA FROM OPERAVA/);
+  assert.match(html, /src="https:\/\/raw\.githubusercontent\.com\/DevJel\/CEO_DASHBOARD-\/main\/src\/brand\/HR%20SPECIALIST%20-%20Nicka\.webp"/);
+  assert.match(html, /hr@operavaglobal\.com/);
+  assert.match(html, /mailto:hello@operavaglobal\.com/);
   assert.match(html, /&lt;Customer&gt;/);
   assert.match(html, /www\.operavaglobal\.com/);
   assert.match(html, /Operate, Automate, Accelerate\./);
@@ -31,6 +34,7 @@ test("department-specific identity is resolved for Technical Support", () => {
   });
   assert.match(html, /Technical Support/);
   assert.match(html, /THEO FROM OPERAVA/);
+  assert.match(html, /Technical%20Support%20-%20Theo\.webp/);
 });
 
 test("email template escapes untrusted body and header values", () => {
@@ -46,4 +50,18 @@ test("email template escapes untrusted body and header values", () => {
   assert.match(html, /&lt;script&gt;/);
   assert.match(html, /A&amp;B &quot;Team&quot;/);
   assert.match(html, /&lt;unsafe&gt;/);
+});
+
+test("department signature is rendered before the fixed company footer", () => {
+  const html = renderOperavaEmail({
+    bodyText: "A marketing update.",
+    senderName: "MIRA FROM OPERAVA",
+    senderEmail: "partnerships@operavaglobal.com"
+  });
+  const signature = html.indexOf("MIRA FROM OPERAVA");
+  const footer = html.indexOf("Operate, Automate, Accelerate.");
+  assert.ok(signature >= 0 && footer > signature);
+  assert.match(html, /Mira%20-%20Marketing\.webp/);
+  assert.match(html, /partnerships@operavaglobal\.com/);
+  assert.match(html, /mailto:hello@operavaglobal\.com/);
 });
