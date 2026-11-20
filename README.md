@@ -1,99 +1,85 @@
 # CEO Dashboard
 
-A separate Cloudflare Worker application for the CEO executive interface. The dashboard is a client of `DevJel/IM_THE_CEO_MCP`; it is not the authority for policies, executive memory, department ownership, approvals or organizational learning.
+A separate Cloudflare Worker application for the CEO executive interface. The dashboard is a client of `DevJel/IM_THE_CEO_MCP`; the MCP remains authoritative for executive data, private memory, governance, report approvals and audit history.
 
-## Cloudflare account target\n\nThe Worker is explicitly targeted to the existing **IM THE CEO MCP** Cloudflare account (`c4fb0f1a45448747477cfc2749ab22ab`), matching the dedicated CEO MCP account. Wrangler `account_id` is pinned in `wrangler.jsonc`; deployments from this repository should use that account. The account's Worker inventory was checked and currently lists no deployed Workers. No existing Worker, route, D1 database, KV namespace, R2 bucket or production service is overwritten by this configuration.\n\n## Architecture
+## Architecture
 
 ```text
 CEO browser
-   │ Cloudflare Access (CEO identity / MFA / application policy)
-   ▼
+  │ Cloudflare Access — CEO identity + MFA
+  ▼
 CEO Dashboard Worker
-   │ MCP_URL + MCP_TOKEN (Worker secrets; server-side only)
-   ▼
-IM_THE_CEO_MCP HTTP endpoint
-   │ authoritative policy, department, workflow, audit and memory services
-   ▼
-Tenant data store
+  │ Secrets Store: CEO_MCP_URL + CEO_DASHBOARD_CLIENT_TOKEN
+  ▼
+IM_THE_CEO_MCP Worker — authenticated JSON-RPC over HTTPS
+  │ dedicated Turso database (Sydney)
+  ▼
+Executive records, review gates, private memory and audit events
 ```
 
-The dashboard never connects directly to the MCP database. It does not embed MCP credentials in JavaScript, HTML, GitHub, query strings or browser storage.
+The dashboard never connects directly to Turso. Browser code receives neither MCP credentials nor database/reviewer credentials. No dashboard-side copy of authoritative business records is created.
 
-## Cloudflare Worker secrets
+## Cloudflare account and bindings
 
-Configure these on the Worker that serves this dashboard:
+Both Workers target the dedicated **IM THE CEO MCP** Cloudflare account `c4fb0f1a45448747477cfc2749ab22ab`. The dashboard Worker is named `ceo-dashboard`; the backend Worker is `im-the-ceo-mcp`.
 
-- `MCP_URL` — HTTPS URL of the MCP Streamable HTTP endpoint.
-- `MCP_TOKEN` — bearer credential issued specifically to this dashboard client, read-only by default.
-- `ACCESS_TEAM_DOMAIN` — Cloudflare Access team domain, e.g. `your-team.cloudflareaccess.com`.
-- `ACCESS_AUD` — Access application AUD tag for the CEO Dashboard.
-- `CEO_EMAILS` — optional comma-separated CEO identity allowlist (ordinary Worker variable; do not put secrets here).
+The dashboard uses Cloudflare Secrets Store bindings:
 
-Example commands:
+| Worker binding | Secrets Store secret | Purpose |
+|---|---|---|
+| `MCP_URL` | `CEO_MCP_URL` | Exact HTTPS MCP endpoint |
+| `MCP_TOKEN` | `CEO_DASHBOARD_CLIENT_TOKEN` | Least-privileged dashboard identity |
+| `ADMIN_EMAIL` | `ADMIN_EMAIL` | CEO email allowlist |
 
-```bash
-npx wrangler secret put MCP_URL
-npx wrangler secret put MCP_TOKEN
-npx wrangler secret put ACCESS_TEAM_DOMAIN
-npx wrangler secret put ACCESS_AUD
-```
+The Access issuer and audience are ordinary non-secret Worker variables `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD`. They must be set to the actual Cloudflare Access team domain and application AUD. Do not put secret values in Wrangler vars, source code, GitHub or chat.
 
-Use the exact endpoint and client token issued by the MCP deployment administrator. Do not paste the token into GitHub or chat. Never reuse a broad administrator credential. Bind the Access application to the Worker hostname and require the CEO identity and MFA. The Worker independently verifies the signed Access JWT issuer, audience, expiry and signature.
+Approved MCP endpoint:
+`https://im-the-ceo-mcp.imtheceomcp.workers.dev/mcp`
 
-## Important MCP deployment prerequisite
+The Worker additionally pins the HTTPS host and `/mcp` path in code. Do not point it at the stdio server or an unrelated Worker.
 
-The current MCP repository documents and implements a **stdio** server entrypoint (`src/server/index.ts`). A Cloudflare Worker cannot call a stdio process over HTTPS. Before this dashboard can connect in production, the MCP must expose a supported authenticated **MCP Streamable HTTP** endpoint (or a separately deployed authenticated gateway that speaks that protocol). Do not point `MCP_URL` at a website URL or the stdio process.
+## Security and governance
 
-The Worker connector performs MCP initialize, initialized notification, and `resources/read` for `mcp://ceo/dashboard`. It uses HTTPS only, refuses redirects, sends the token only to the configured MCP origin, and does not expose a generic browser-to-MCP proxy.
+- Every `/api/*` request validates the Cloudflare Access JWT signature, issuer, audience, expiry, not-before and subject.
+- The verified Access email must match the server-side `ADMIN_EMAIL` secret.
+- MCP calls use a dedicated CEO dashboard service token, resolved server-side from Secrets Store.
+- The MCP derives roles from independent service credentials; browser-supplied roles are never trusted.
+- The dashboard exposes only an allowlist of read-only MCP tools.
+- CEO private memory is fetched only when its page is opened, never included in overview, and returned with `private, no-store`.
+- Approved reports are supplied by the MCP only after GM and WQC approve the exact same report version and SHA-256 content hash.
+- No consequential write actions, approvals, directives or policy changes are simulated in the UI.
+- Backend exceptions are sanitized before reaching the browser.
+- No localStorage, IndexedDB, Cache API or service-worker persistence is used for executive data.
 
-## Bindings and storage boundary\n\nNo dashboard-owned D1/KV/R2 binding is added at this stage: the MCP is the canonical source of CEO memory, department data, workflow state, review evidence and audit history. Duplicating that state in the dashboard would create competing sources of truth. The MCP connection is configured as Worker secrets (`MCP_URL`, `MCP_TOKEN`) and is server-to-server only. The Cloudflare Access identity settings are also Worker secrets. Add a Cloudflare Service Binding only after the MCP has a deployed Worker-compatible HTTP entrypoint in this same account; the current MCP repository uses STDIO, so a service binding to an unrelated existing Worker would be incorrect.\n\n## Current feature scope
+## Dashboard modules
 
-- CEO-only dashboard shell, responsive charcoal/orange interface.
-- Cloudflare Access JWT validation at the Worker API boundary.
-- Server-side MCP connection using Worker secrets.
-- Read-only retrieval of the MCP CEO dashboard resource.
-- Fail-closed UI when MCP connectivity or review evidence is unavailable.
-- Review-gate display only when source MCP data actually supplies review metadata; no fabricated GM/WQC approvals.
-- No MCP source-code, secret, policy-admin or workflow-admin access for dashboard credentials.
+The interface includes the executive overview, inbox, departments, reports/documents, decisions, approvals, goals, projects, risks/incidents, CEO AI information, DIOLE lessons, directives, audit, notifications, CEO private memory, agenda and security/readiness.
 
-## Review gate integration
+The current MCP Worker supplies live read projections for the overview, inbox, decisions, goals, projects, risks, notifications, agenda, approved/pending reports, approved lessons, audit and CEO private memory. Departments and directives remain visibly unavailable until their dedicated backend resources and authorization contracts are implemented. The dashboard must not fabricate those records or enable write actions without a complete MCP workflow.
 
-The dashboard is prepared to display source-provided GM and Work Quality Checker gate metadata. The MCP remains responsible for enforcing both approvals against the same report version and content hash across every read surface. The dashboard cannot create, override or infer approval.
-
-The current MCP main branch must be checked for the actual runtime review-gate implementation before this is called production-ready. A policy document or dashboard badge is not enforcement.
-
-## Validate and deploy
-
-GitHub Actions validates the Worker on pull requests and pushes to `main` using `npm run typecheck`. A manual `workflow_dispatch` deploy is available after merge. It requires the repository secret `CLOUDFLARE_API_TOKEN` with Workers Scripts edit permission scoped to the **IM THE CEO MCP** account (`c4fb0f1a45448747477cfc2749ab22ab`). The Worker deploy target is pinned in `wrangler.jsonc`.
+## Local validation
 
 ```bash
-npm install
+npm install --no-audit --no-fund
 npm run typecheck
+npx wrangler deploy --dry-run --outdir=dist
 npm run dev
-npm run deploy
 ```
 
-The Cloudflare API direct-upload attempt was intentionally not used because the source is TypeScript and must be bundled by Wrangler. The Worker is not yet deployed.
+GitHub Actions runs TypeScript validation and a Wrangler dry-run for pull requests and pushes. A separate manual deployment workflow is restricted to the `main` branch and requires an explicit confirmation input plus the `CLOUDFLARE_API_TOKEN` repository secret.
 
-Create a Cloudflare Access self-hosted application for the Worker hostname before exposing it publicly. Configure CEO-only identity policy and MFA. Add the four secrets above after the MCP HTTP endpoint and client credential exist.
+## Production release gates
 
-## Status
+The source and CI can be complete while the live service remains unavailable until the external account configuration is finished. Do not claim production readiness until all checks below pass:
 
-Dashboard Worker foundation is in a draft PR and not deployed. The MCP HTTP transport, dashboard client credential issuance, Access application and policy, Worker secrets, runtime GM/WQC enforcement, and end-to-end tests remain prerequisites for production readiness.
+1. MCP `/readyz` returns HTTP 200 with the dedicated Sydney database reachable.
+2. `CEO_MCP_URL`, `CEO_DASHBOARD_CLIENT_TOKEN` and `ADMIN_EMAIL` exist in the intended Secrets Store.
+3. The Access self-hosted application protects the dashboard hostname with a CEO-only policy and MFA.
+4. `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` match that Access application.
+5. Dashboard `/readyz` returns HTTP 200.
+6. An authenticated CEO can load the dashboard; a non-CEO and an unauthenticated API request are denied.
+7. GM and WQC reviewer credentials remain isolated to their own runtimes.
+8. Negative tests prove one approval, mismatched report hashes, stale versions, rejected reviews and private-memory access are blocked.
+9. No production deployment is performed until these gates pass.
 
-
-## Complete UI specification
-
-See [`docs/CEO-DASHBOARD-UI-REQUIREMENTS.md`](docs/CEO-DASHBOARD-UI-REQUIREMENTS.md) for the complete module-by-module navigation, UI behavior, backend MCP contract requirements, and production acceptance checklist. The dashboard is currently a foundation; modules must not be shown as operational until supported by verified MCP resources/tools.
-
-## Premium sign-in and executive documentation
-
-The public root route (`/`) renders the branded CEO Command sign-in landing. Its **Continue with secure sign-in** action opens `/session`, which verifies the Cloudflare Access JWT before serving the executive application. Configure Access to protect `/session` and `/api/*`, while leaving only `/` public. The landing page does not collect passwords or OTPs.
-
-Product and delivery documentation:
-- [Product specification — all 17 modules, capabilities and governance](docs/CEO-DASHBOARD-PRODUCT-SPEC.md)
-- [Security and Access runbook](docs/CEO-DASHBOARD-SECURITY-RUNBOOK.md)
-- [Operations and delivery plan](docs/CEO-DASHBOARD-OPERATIONS.md)
-- [Reference UI → MCP mapping](docs/REFERENCE-UI-MCP-MAPPING.md)
-
-The login route and UI are implementation work, not proof that Cloudflare Access has already been configured or that MCP is live. Backend modules without a verified MCP API must remain unavailable rather than showing fabricated records.
+See `DOCUMENTATION.md`, `MANUAL.md`, `HANDOVER.md`, `AI-INSTRUCTIONS.md` and `docs/` for the detailed contracts and operating procedures.
