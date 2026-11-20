@@ -11,6 +11,7 @@ Base path: the deployed `CEO_DASHBOARD_EMAILHANDLERS_WORKER` Worker. All review 
 | GET | `/api/review-queue` | Department-scoped review queue |
 | GET | `/api/cases/{id}` | Authorized case, AI evaluation, draft and approvals |
 | GET | `/api/ai-playground` | AI evaluation capability and guardrails |
+| GET | `/api/dead-letters` | GM/CEO-only failed-processing and delivery reconciliation queue |
 
 ## Action endpoints
 
@@ -22,11 +23,12 @@ Base path: the deployed `CEO_DASHBOARD_EMAILHANDLERS_WORKER` Worker. All review 
 | POST | `/api/cases/{id}/approve` | `{approvalType, decision, notes}` | Record hash-bound human decision |
 | POST | `/api/cases/{id}/gm-unavailable` | `{reason}` | Escalate to CEO Dashboard |
 | POST | `/api/cases/{id}/verify-contact` | `{level, validDays}` | Record verified sender identity for reuse |
+| POST | `/api/cases/{id}/verify-evidence` | `{evidenceType, verificationStatus, evidenceReference, notes}` | Record consent, authority, purpose and document review evidence without storing the document itself |
 
 ## Authentication and authorization
 
 - The email handler validates the Access JWT signature against the Access JWKS, issuer, audience, expiry and verified identity.
-- `EMAIL_REVIEWER_MAP` is a Secrets Store JSON map of verified email addresses to roles. Supported roles: `gm`, `ceo`, `hr`, `compliance`, `finance`, `sales`, `support`.
+- `EMAIL_REVIEWER_MAP` is a Secrets Store JSON map of verified email addresses to roles. Supported roles: `gm`, `ceo`, `hr`, `compliance`, `finance`, `sales`, `support`, `marketing`, `operations`, `engineering`, `legal`, `analytics`.
 - GM and CEO can see the full review queue. Department reviewers see only cases assigned to their department.
 - The API rejects an action if the caller's authenticated role does not match the approval type.
 - CEO approval is accepted only for a case in `awaiting_ceo_approval`.
@@ -37,7 +39,7 @@ Base path: the deployed `CEO_DASHBOARD_EMAILHANDLERS_WORKER` Worker. All review 
 
 - `approvalType`: `gm`, `ceo`, `hr`, `compliance`, `finance`, `sales`, or `support`.
 - `decision`: `approved`, `rejected`, or `needs_changes`.
-- All approvals are attached to the exact response SHA-256. An edited draft must be approved again.
+- All approvals are attached to the exact response SHA-256. An edited draft must be approved again. Employment verification additionally requires verified requester authority, purpose, employee consent or a verified legal basis, and document authenticity/integrity outcomes (or explicit not-applicable findings). Applicant-status replies require a verified sender identity.
 
 ## Error behavior
 
