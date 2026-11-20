@@ -56,6 +56,6 @@ workers/CEO_DASHBOARD_EMAILHANDLERS_WORKER/
 
 ## Important release gates
 
-The test Worker is deployed and its D1/R2/Queue/AI/SES bindings are configured. Human review is fail-closed until the Access team domain/audience and GM/CEO role directory are configured. OTP forwarding remains disabled until the approved restricted mailbox is supplied. CEO_MCP department context remains held until the same high-entropy service token is configured in both Cloudflare accounts. Do not send OTPs to the test address before its forwarding mailbox is active.
+The test Worker is deployed and its D1/R2/Queue/AI/SES bindings are configured. Human review is fail-closed until the Access team domain/audience and GM/CEO role directory are configured. Employment verification also requires reference-based evidence for requester authority, purpose, consent or legal basis, and document authenticity/integrity. OTP forwarding remains disabled until the approved restricted mailbox is supplied. CEO_MCP department context remains held until the same high-entropy service token is configured in both Cloudflare accounts. Do not send OTPs to the test address before its forwarding mailbox is active.
 
 The current Worker has no authority to send a reply until a valid GM/CEO decision and any category-specific approvals are recorded. No AI-only decision or send is permitted.
