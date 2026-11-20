@@ -773,25 +773,32 @@ export default {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/healthz") return Response.json({ ok: true, worker: "CEO_DASHBOARD_EMAILHANDLERS_WORKER", mode: "test", mcpConfigured: Boolean(env.MCP_URL && env.MCP_TOKEN), aiConfigured: Boolean(env.AI) });
     if (request.method === "GET" && url.pathname === "/readyz") {
-      const [db, queue, smtp, reviewerMap, otpForwardTo, hashPepper] = await Promise.all([
-        emailDb(env).prepare("SELECT 1 AS ok").first().then(x => Boolean(x?.ok)),
+      const [db, queue, smtp, reviewerMap, otpForwardTo, hashPepper, contactEncryptionKey, mcpToken] = await Promise.all([
+        emailDb(env).prepare("SELECT 1 AS ok").first().then(x => Boolean(x?.ok)).catch(() => false),
         Promise.resolve(Boolean(env.EMAIL_QUEUE)),
-        Promise.all([env.SES_SMTP_HOST.get(), env.SES_SMTP_PORT.get(), env.SES_SMTP_REGION.get(), env.SES_SMTP_USERNAME.get(), env.SES_SMTP_PASSWORD.get()]).then(x => x.every(Boolean)),
+        Promise.all([env.SES_SMTP_HOST.get(), env.SES_SMTP_PORT.get(), env.SES_SMTP_REGION.get(), env.SES_SMTP_USERNAME.get(), env.SES_SMTP_PASSWORD.get()]).then(x => x.every(Boolean)).catch(() => false),
         env.EMAIL_REVIEWER_MAP?.get?.().then(value => { try { return Object.keys(JSON.parse(value||"{}")).length > 0; } catch { return false; } }).catch(() => false) || Promise.resolve(false),
-        Promise.resolve(typeof env.OTP_FORWARD_TO === "string" ? env.OTP_FORWARD_TO : (env.OTP_FORWARD_TO?.get?.() || "")).catch(() => ""),
-        env.EMAIL_HASH_PEPPER?.get?.().then(value=>Boolean(value)).catch(()=>false) || Promise.resolve(false)
+        env.OTP_FORWARD_TO?.get?.().catch(() => "") || Promise.resolve(""),
+        env.EMAIL_HASH_PEPPER?.get?.().then(value=>Boolean(value)).catch(()=>false) || Promise.resolve(false),
+        env.EMAIL_CONTACT_ENCRYPTION_KEY?.get?.().then(value=>Boolean(value)).catch(()=>false) || Promise.resolve(false),
+        env.MCP_TOKEN?.get?.().catch(()=> "") || Promise.resolve("")
       ]);
-      const mcpConfigured = Boolean(env.MCP_URL && env.MCP_TOKEN);
+      const mcpConfigured = Boolean(env.MCP_URL && mcpToken && !mcpToken.startsWith("PENDING_"));
       const aiConfigured = Boolean(env.AI);
       const reviewerAuthConfigured = Boolean(env.ACCESS_TEAM_DOMAIN && env.ACCESS_AUD && reviewerMap);
       const otpForwardingConfigured = Boolean(otpForwardTo && /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(otpForwardTo));
-      const ready = db && queue && smtp && mcpConfigured && aiConfigured && reviewerAuthConfigured && otpForwardingConfigured && hashPepper;
-      return Response.json({ ok: ready, database: db, queue, smtp, mcpConfigured, aiConfigured, reviewerAuthConfigured, otpForwardingConfigured, hashPepperConfigured:Boolean(hashPepper), mode: "test" }, { status: ready ? 200 : 503 });
+      const ready = db && queue && smtp && mcpConfigured && aiConfigured && reviewerAuthConfigured && otpForwardingConfigured && hashPepper && contactEncryptionKey;
+      return Response.json({ ok: ready, database: db, databaseProvider:"turso", queue, smtp, mcpConfigured, aiConfigured, reviewerAuthConfigured, otpForwardingConfigured, hashPepperConfigured:Boolean(hashPepper), contactEncryptionConfigured:Boolean(contactEncryptionKey), mode: "test" }, { status: ready ? 200 : 503 });
     }
     if (url.pathname === "/api/review-queue" || url.pathname === "/api/dead-letters" || url.pathname === "/api/ai-playground" || url.pathname === "/api/ai-playground/evaluate" || /^\/api\/cases\//.test(url.pathname)) return reviewApi(request,env,url);
     return new Response("Not found", { status: 404 });
   },
   async email(message, env) { await handleInbound(message, env); },
   async queue(batch, env) { await handleQueued(batch, env); },
-  async scheduled(controller,env,ctx) { ctx.waitUntil(escalateStaleReviews(env)); }
+  async scheduled(controller,env,ctx) {
+    ctx.waitUntil(Promise.all([
+      escalateStaleReviews(env),
+      emailDb(env).prepare("DELETE FROM email_thread_memory WHERE expires_at<=?").bind(new Date().toISOString()).run()
+    ]));
+  }
 };
