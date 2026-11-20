@@ -169,7 +169,7 @@ export function classifyAndRouteEmail(input: EmailRoutingInput): EmailRoutingDec
     return {
       disposition: "QUEUE_DEPARTMENT_REVIEW", category: "partnership",
       departments: ["sales", "operations", "legal"], priority: "medium",
-      requiresHumanReview: /\\b(contract|agreement|terms|commission|pricing|legal)\\b/i.test(text),
+      requiresHumanReview: /\b(contract|agreement|terms|commission|pricing|legal)\b/i.test(text),
       reason: "Partnership inquiry routed to Sales, with Operations feasibility and Legal review for terms."
     };
   }
