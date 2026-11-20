@@ -196,6 +196,13 @@ function categoryFor(to, subject, body, headers) {
 }
 function base64Bytes(bytes) { let binary=""; for(const byte of bytes) binary+=String.fromCharCode(byte); return btoa(binary); }
 function fromBase64(value) { const binary=atob(value); return Uint8Array.from(binary,char=>char.charCodeAt(0)); }
+function maskEmail(value) {
+  const email=String(value||"").trim().toLowerCase();
+  const at=email.lastIndexOf("@");
+  if(at<1) return "[redacted]";
+  const local=email.slice(0,at);
+  return (local.slice(0,1)+"***@"+email.slice(at+1)).slice(0,254);
+}
 async function encryptContactAddress(env,email) {
   const secret=await env.EMAIL_CONTACT_ENCRYPTION_KEY.get();
   const keyBytes=fromBase64(secret);
@@ -204,6 +211,16 @@ async function encryptContactAddress(env,email) {
   const nonce=crypto.getRandomValues(new Uint8Array(12));
   const ciphertext=await crypto.subtle.encrypt({name:"AES-GCM",iv:nonce},key,encoder.encode(email.toLowerCase().trim()));
   return {ciphertext:base64Bytes(new Uint8Array(ciphertext)),nonce:base64Bytes(nonce),keyVersion:"v1"};
+}
+async function decryptContactAddress(env,ciphertext,nonce) {
+  if(!ciphertext||!nonce) throw new Error("Encrypted case recipient is unavailable.");
+  const keyBytes=fromBase64(await env.EMAIL_CONTACT_ENCRYPTION_KEY.get());
+  if(keyBytes.byteLength!==32) throw new Error("Contact encryption key must be 256 bits.");
+  const key=await crypto.subtle.importKey("raw",keyBytes,{name:"AES-GCM"},false,["decrypt"]);
+  const clear=await crypto.subtle.decrypt({name:"AES-GCM",iv:fromBase64(nonce)},key,fromBase64(ciphertext));
+  const email=decoder.decode(clear);
+  if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) throw new Error("Decrypted recipient address is invalid.");
+  return email;
 }
 function displayNameFromHeader(value) {
   const match=String(value||"").match(/^\s*"?([^"<]+?)"?\s*<[^>]+>/);
@@ -455,7 +472,10 @@ async function handleInbound(message, env) {
       return;
     }
     await emailDb(env).prepare("INSERT INTO email_cases (id,provider_message_id,sender,recipient,subject,received_at,category,departments_json,priority,disposition,status,raw_object_key,response_due_at,sender_hash,requires_human_review,human_approval_status,created_at,updated_at,identity_check_status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
-      .bind(id,providerId,from,to,subject.slice(0,500),receivedAt,decision.category,JSON.stringify(decision.departments),decision.priority,decision.disposition,"queued",rawKey,dueAt,senderHash,1,"pending",receivedAt,receivedAt,identityCheckStatus).run();
+      .bind(id,providerId,maskEmail(from),to,subject.slice(0,500),receivedAt,decision.category,JSON.stringify(decision.departments),decision.priority,decision.disposition,"queued",rawKey,dueAt,senderHash,1,"pending",receivedAt,receivedAt,identityCheckStatus).run();
+    const encryptedSender = await encryptContactAddress(env,from);
+    await emailDb(env).prepare("UPDATE email_cases SET sender_ciphertext=?,sender_nonce=?,sender_key_version=? WHERE id=?")
+      .bind(encryptedSender.ciphertext,encryptedSender.nonce,encryptedSender.keyVersion,id).run();
     let threadKey = rootThreadKey(headers,providerId);
     const inReplyTo = headers["in-reply-to"] || null;
     if (inReplyTo && !headers.references) {
@@ -573,7 +593,8 @@ async function sendApprovedCase(caseId,env,message) {
     .bind(attemptId,caseId,"case:"+caseId,"aws-ses-smtp","attempting",at).run();
   let messageId;
   try {
-    messageId = await smtpSend(env,row.sender,from,row.response_subject||("Re: "+row.subject),row.response_draft,{inReplyTo:row.in_reply_to||row.provider_message_id,references:row.thread_key||row.provider_message_id});
+    const recipientAddress = await decryptContactAddress(env,row.sender_ciphertext,row.sender_nonce);
+    messageId = await smtpSend(env,recipientAddress,from,row.response_subject||("Re: "+row.subject),row.response_draft,{inReplyTo:row.in_reply_to||row.provider_message_id,references:row.thread_key||row.provider_message_id});
   } catch (error) {
     const failedAt = new Date().toISOString();
     await emailDb(env).prepare("UPDATE email_delivery_attempts SET status='outcome_unknown',error_code='smtp_outcome_unknown' WHERE id=?").bind(attemptId).run();
