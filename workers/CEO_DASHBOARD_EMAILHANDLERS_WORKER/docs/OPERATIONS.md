@@ -65,17 +65,20 @@ The database and migration tables are already present in Turso. CI includes Turs
 1. GET /healthz and verify the logical Worker identity.
 2. GET /readyz and require HTTP 200 with databaseProvider=turso.
 3. Send a harmless test email to hello@testing.operavaglobal.com.
-4. Confirm one idempotent case and a unique 8–18 minute delay.
-5. Confirm CEO_MCP department context is retrieved before AI.
-6. Confirm AI content is redacted and AI has no approval/send authority.
-7. Confirm GM review first, category-required department approvals and CEO escalation.
-8. Confirm editing a draft invalidates previous approvals.
-9. Confirm SMTP preserves In-Reply-To and References; ambiguous send outcomes go to manual reconciliation.
-10. Confirm exact-thread memory, separate related inquiry context and seven-day expiry.
-11. Confirm verified sender identity reuse expires no later than 90 days.
-12. Test OTP only after the restricted mailbox is configured; verify bypass of Turso, R2, AI, MCP, queue and normal logs.
-13. Test unsubscribe and irrelevant marketing; retain suppression only, not message content.
-14. Test unsigned PDF reference, download, verification, expiry and revocation.
+4. Confirm one idempotent case, a readable ticket number and an immediate branded acknowledgement.
+5. Confirm department routing and AI evaluation are queued immediately.
+6. Confirm the substantive reply cannot be scheduled earlier than five minutes after receipt; after approval, verify due time is max(receipt + 5 minutes, approval + 4 minutes).
+7. Verify either GM or Auditor approval satisfies the executive review gate, while mandatory HR/Compliance/Finance approvals remain enforced for sensitive case types.
+8. Confirm CEO_MCP department context is retrieved before AI.
+9. Confirm AI content is redacted and AI has no approval/send authority.
+10. Confirm GM or Auditor review, category-required sensitive approvals and CEO escalation.
+11. Confirm editing a draft invalidates previous approvals.
+12. Confirm SMTP preserves In-Reply-To and References; ambiguous send outcomes go to manual reconciliation.
+13. Confirm exact-thread memory, separate related inquiry context and seven-day expiry.
+14. Confirm verified sender identity reuse expires no later than 90 days.
+15. Test OTP only after the restricted mailbox is configured; verify bypass of Turso, R2, AI, MCP, queue and normal logs.
+16. Test unsubscribe and irrelevant marketing; retain suppression only, not message content.
+17. Test unsigned PDF reference, download, verification, expiry and revocation.
 
 ## Current verified infrastructure
 
