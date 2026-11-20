@@ -119,7 +119,7 @@ function categoryFor(to, subject, body, headers) {
   if (OTP.test(subject + " " + body) || /^(otp|security|authentication|auth|verify|verification)@/i.test(to) ||
       headers["x-operava-otp"] === "1" || headers["x-operava-security-message"] === "true" ||
       /^(otp|2fa|mfa|authentication|security-code)$/i.test(headers["x-operava-message-class"] || "")) return { category: "otp_security", disposition: "OTP_SECURITY_FORWARD", departments: [], priority: "critical", human: true };
-  if (UNSUBSCRIBE.test(subject) || UNSUBSCRIBE.test(body) || headers["list-unsubscribe"]) return { category: "marketing", disposition: "UNSUBSCRIBE_SUPPRESS_AND_DELETE", departments: [], priority: "medium", human: false };
+  if (UNSUBSCRIBE.test(subject) || UNSUBSCRIBE.test(body) || headers["list-unsubscribe"] || headers["list-unsubscribe-post"]) return { category: "marketing", disposition: "UNSUBSCRIBE_SUPPRESS_AND_DELETE", departments: [], priority: "medium", human: false };
   if (IRRELEVANT.test(text)) return { category: "marketing", disposition: "DROP_IRRELEVANT_MARKETING", departments: [], priority: "low", human: false };
   if (SPAM.test(text)) return { category: "marketing", disposition: "DROP_SPAM", departments: [], priority: "low", human: false };
   if (to.toLowerCase() === "client.vip@operavaglobal.com") return { category: "vip", disposition: "QUEUE_DEPARTMENT_REVIEW", departments: ["sales", "operations", "support"], priority: "high", human: false };
