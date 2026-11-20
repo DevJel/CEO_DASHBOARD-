@@ -821,6 +821,37 @@ async function reviewApi(request,env,url) {
     if (!object) return Response.json({error:"Document content is unavailable."},{status:404});
     return new Response(object.body,{headers:{"content-type":"application/pdf","content-disposition":"attachment; filename=\""+record.reference_number+".pdf\"","cache-control":"private, no-store","x-content-type-options":"nosniff"}});
   }
+  if (request.method === "POST" && path === "/api/smtp-test") {
+    if (!roles.includes("gm") && !roles.includes("ceo")) return Response.json({error:"GM or CEO role required."},{status:403});
+    const payload = await request.json().catch(()=>({}));
+    const recipient = String(payload.to || "").trim().toLowerCase();
+    if (!validEmail(recipient)) return Response.json({error:"A valid test recipient address is required."},{status:400});
+    const testId = "SMTP-" + crypto.randomUUID().replace(/-/g,"").slice(0,10).toUpperCase();
+    const subject = "OPERAVA SMTP TEMPLATE TEST - " + testId;
+    const body = [
+      "Hello,",
+      "",
+      "This is an authorized SMTP connectivity test from the OPERAVA CEO Dashboard Email Handler Worker.",
+      "It verifies the Cloudflare Secrets Store SES SMTP bindings, SMTP authentication, verified sender identity, and mandatory branded HTML rendering.",
+      "",
+      "Test reference: " + testId,
+      "No customer action is required.",
+      "",
+      "Kind regards,",
+      "LYN FROM OPERAVA"
+    ].join("\\n");
+    try {
+      const messageId = await smtpSend(env,recipient,"cs@operavaglobal.com",subject,body,{
+        caseId:testId,
+        fromName:"LYN FROM OPERAVA",
+        preheader:"Authorized OPERAVA SES SMTP connectivity and branding test."
+      });
+      return Response.json({ok:true,provider:"aws-ses-smtp",recipient,from:"cs@operavaglobal.com",testId,messageId,template:"mandatory-operava-general",status:"smtp_accepted"},{headers:{"cache-control":"no-store"}});
+    } catch (error) {
+      console.error("Authorized SMTP test failed.",{errorCode:String(error?.message||"smtp_test_failed").slice(0,160)});
+      return Response.json({ok:false,provider:"aws-ses-smtp",testId,error:"SMTP test failed. Check Worker secrets, SES SMTP credentials, region, sender verification, and SES sandbox recipient restrictions."},{status:502,headers:{"cache-control":"no-store"}});
+    }
+  }
   if (request.method === "GET" && isQueue) {
     const statuses = url.searchParams.get("status") === "all" ? "1=1" : "status IN ('queued','awaiting_gm_approval','awaiting_ceo_approval','awaiting_mcp_connection','awaiting_ai_review','approved_pending_send','delivery_reconciliation')";
     const roleDepartment = {hr:"hr",compliance:"compliance",finance:"finance",sales:"sales",support:"support",marketing:"marketing",operations:"operations",engineering:"engineering",legal:"legal",analytics:"analytics"};
@@ -1060,7 +1091,7 @@ export default {
       const status = await readiness(env);
       return Response.json(status, { status: status.ok ? 200 : 503, headers: {"cache-control":"no-store"} });
     }
-    if (url.pathname === "/api/review-queue" || url.pathname === "/api/dead-letters" || url.pathname === "/api/ai-playground" || url.pathname === "/api/ai-playground/evaluate" || /^\/api\/cases\//.test(url.pathname)) return reviewApi(request,env,url);
+    if (url.pathname === "/api/review-queue" || url.pathname === "/api/dead-letters" || url.pathname === "/api/ai-playground" || url.pathname === "/api/ai-playground/evaluate" || url.pathname === "/api/smtp-test" || /^\/api\/cases\//.test(url.pathname)) return reviewApi(request,env,url);
     return new Response("Not found", { status: 404 });
   },
   async email(message, env) { await handleInbound(message, env); },
