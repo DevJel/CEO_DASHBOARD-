@@ -37,7 +37,9 @@ AI output is advisory. A human-authorized department owner remains accountable f
 | Department | Official alias |
 |---|---|
 | Human Resources Department | hr@operavaglobal.com |
-| Customer Experience Department | support@operavaglobal.com |
+| Customer Experience / Customer Support | cs@operavaglobal.com |
+| Talent Acquisition | talents@operavaglobal.com |
+| VIP Client Services | client.vip@operavaglobal.com |
 | Finance Department | finance@operavaglobal.com |
 | Business Development Department | partnerships@operavaglobal.com |
 | Compliance Department | compliance@operavaglobal.com |
