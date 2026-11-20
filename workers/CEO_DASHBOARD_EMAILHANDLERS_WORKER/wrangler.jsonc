@@ -1,0 +1,51 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "CEO_DASHBOARD_EMAILHANDLERS_WORKER",
+  "account_id": "d33b1b4666f334f763903c86728a3e74",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-20",
+  "workers_dev": true,
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 0.1,
+    "redact_query_string": true,
+    "logs": { "enabled": true, "invocation_logs": false, "persist": false },
+    "traces": { "enabled": false, "persist": false }
+  },
+  "d1_databases": [
+    {
+      "binding": "EMAIL_DB",
+      "database_name": "ceo-dashboard-email-handlers-test",
+      "database_id": "37ec55b4-b9c1-4f37-9faa-e840100394f7"
+    }
+  ],
+  "r2_buckets": [
+    { "binding": "EMAIL_RAW", "bucket_name": "ceo-dashboard-email-handlers-test" }
+  ],
+  "queues": {
+    "producers": [
+      { "binding": "EMAIL_QUEUE", "queue": "ceo-dashboard-email-delay-test" }
+    ],
+    "consumers": [
+      {
+        "queue": "ceo-dashboard-email-delay-test",
+        "max_batch_size": 10,
+        "max_batch_timeout": 5,
+        "max_retries": 3,
+        "retry_delay": 60,
+        "dead_letter_queue": "ceo-dashboard-email-delay-test-dlq"
+      }
+    ]
+  },
+  "vars": {
+    "MCP_URL": "https://im-the-ceo-mcp.imtheceomcp.workers.dev"
+  },
+  "secrets_store_secrets": [
+    { "binding": "SES_SMTP_HOST", "store_id": "d788b8e2a7124ed4983520b7cf9c8357", "secret_name": "SES_SMTP_HOST" },
+    { "binding": "SES_SMTP_PORT", "store_id": "d788b8e2a7124ed4983520b7cf9c8357", "secret_name": "SES_SMTP_PORT" },
+    { "binding": "SES_SMTP_REGION", "store_id": "d788b8e2a7124ed4983520b7cf9c8357", "secret_name": "SES_SMTP_REGION" },
+    { "binding": "SES_SMTP_USERNAME", "store_id": "d788b8e2a7124ed4983520b7cf9c8357", "secret_name": "SES_SMTP_USERNAME" },
+    { "binding": "SES_SMTP_PASSWORD", "store_id": "d788b8e2a7124ed4983520b7cf9c8357", "secret_name": "SES_SMTP_PASSWORD" },
+    { "binding": "MCP_TOKEN", "store_id": "5ee7e9a0c61143849ce9e226fdd30393", "secret_name": "CEO_DASHBOARD_CLIENT_TOKEN" }
+  ]
+}
