@@ -204,7 +204,7 @@ async function encryptContactAddress(env,email) {
   return {ciphertext:base64Bytes(new Uint8Array(ciphertext)),nonce:base64Bytes(nonce),keyVersion:"v1"};
 }
 function displayNameFromHeader(value) {
-  const match=String(value||"").match(/^\\s*"?([^"<]+?)"?\\s*<[^>]+>/);
+  const match=String(value||"").match(/^\s*"?([^"<]+?)"?\s*<[^>]+>/);
   return clean(match?.[1]||"").slice(0,120);
 }
 function rootThreadKey(headers,providerId) {
@@ -214,10 +214,10 @@ function rootThreadKey(headers,providerId) {
   return reply?reply[0].slice(0,250):String(providerId).slice(0,250);
 }
 function memoryTerms(value) {
-  return [...new Set(String(value||"").toLowerCase().replace(/[^a-z0-9 ]/g," ").split(/\\s+/).filter(word=>word.length>3 && !["this","that","with","from","your","have","will","about","please","thank","hello","operava"].includes(word)))].slice(0,24);
+  return [...new Set(String(value||"").toLowerCase().replace(/[^a-z0-9 ]/g," ").split(/\s+/).filter(word=>word.length>3 && !["this","that","with","from","your","have","will","about","please","thank","hello","operava"].includes(word)))].slice(0,24);
 }
 function memoryText(value) {
-  return String(value||"").replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/gi,"[EMAIL]").replace(/\\+?\\d[\\d ()-]{7,}\\d/g,"[PHONE]").replace(/\\b(?:otp|one[- ]time code|password|passcode|token|secret)\\s*[:=]?\\s*\\S+/gi,"[REDACTED]").replace(/\\b\\d{4,8}\\b/g,"[CODE]").replace(/[\\r\\n]+/g," ").slice(0,1000);
+  return String(value||"").replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi,"[EMAIL]").replace(/\+?\d[\d ()-]{7,}\d/g,"[PHONE]").replace(/\b(?:otp|one[- ]time code|password|passcode|token|secret)\s*[:=]?\s*\S+/gi,"[REDACTED]").replace(/\b\d{4,8}\b/g,"[CODE]").replace(/[\r\n]+/g," ").slice(0,1000);
 }
 function contactTypeFor(category) {
   if(["recruitment","application_status"].includes(category)) return "career";
@@ -395,7 +395,7 @@ async function handleInbound(message, env) {
   // OTP and authentication messages are forwarded before D1, R2, AI, MCP, logs or queue processing.
   if (decision.disposition === "OTP_SECURITY_FORWARD" || securityAttachment) {
     const otpForwardTo = typeof env.OTP_FORWARD_TO === "string" ? env.OTP_FORWARD_TO : await env.OTP_FORWARD_TO?.get?.();
-    if (!otpForwardTo || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(otpForwardTo)) {
+    if (!otpForwardTo || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(otpForwardTo)) {
       message.setReject("Secure OTP forwarding is not configured. Please retry later or contact the recipient by an approved channel.");
       console.error("OTP message rejected: secure forwarding destination is not configured.");
       return;
@@ -603,14 +603,14 @@ async function reviewApi(request,env,url) {
   if (!auth.ok) return Response.json({error:auth.error},{status:auth.status});
   const actor = auth.identity.email;
   const roles = auth.roles;
-  const documentDownload = path.match(/^\\/api\\/documents\\/(OPV-[A-Z0-9-]+)\\.pdf$/);
+  const documentDownload = path.match(/^\/api\/documents\/(OPV-[A-Z0-9-]+)\.pdf$/);
   if (request.method === "GET" && documentDownload) {
     if (!roles.some(role=>["hr","compliance","gm","ceo"].includes(role))) return Response.json({error:"Document access is restricted."},{status:403});
     const record = await emailDb(env).prepare("SELECT object_key,reference_number FROM email_generated_documents WHERE reference_number=? AND status='valid'").bind(documentDownload[1]).first();
     if (!record) return Response.json({error:"Document not found."},{status:404});
     const object = await env.EMAIL_DOCUMENTS.get(record.object_key);
     if (!object) return Response.json({error:"Document content is unavailable."},{status:404});
-    return new Response(object.body,{headers:{"content-type":"application/pdf","content-disposition":"attachment; filename=\\""+record.reference_number+".pdf\\"","cache-control":"private, no-store","x-content-type-options":"nosniff"}});
+    return new Response(object.body,{headers:{"content-type":"application/pdf","content-disposition":"attachment; filename=\""+record.reference_number+".pdf\"","cache-control":"private, no-store","x-content-type-options":"nosniff"}});
   }
   if (request.method === "GET" && isQueue) {
     const statuses = url.searchParams.get("status") === "all" ? "1=1" : "status IN ('queued','awaiting_gm_approval','awaiting_ceo_approval','awaiting_mcp_connection','awaiting_ai_review','approved_pending_send','delivery_reconciliation')";
@@ -674,11 +674,11 @@ async function reviewApi(request,env,url) {
     if (!required.every(type=>approved.has(type)) && !approved.has("ceo")) return Response.json({error:"Required approvals for the exact response version are missing."},{status:409});
     const title = String(payload.title||"Operava Global Correspondence").slice(0,120);
     const body = String(payload.body||"").trim().slice(0,12000);
-    if (!body || /\\b(?:otp|one[- ]time code|password|passcode|banking password|card security code)\\b/i.test(body)) return Response.json({error:"Provide document text without credentials or authentication secrets."},{status:400});
+    if (!body || /\b(?:otp|one[- ]time code|password|passcode|banking password|card security code)\b/i.test(body)) return Response.json({error:"Provide document text without credentials or authentication secrets."},{status:400});
     const at = new Date().toISOString();
     const referenceNumber = "OPV-"+at.slice(0,10).replace(/-/g,"")+"-"+crypto.getRandomValues(new Uint32Array(1))[0].toString(36).toUpperCase().slice(0,6).padStart(6,"0");
     const tokenBytes = crypto.getRandomValues(new Uint8Array(24));
-    const token = base64Bytes(tokenBytes).replace(/=/g,"").replace(/\\+/g,"-").replace(/\\//g,"_");
+    const token = base64Bytes(tokenBytes).replace(/=/g,"").replace(/\+/g,"-").replace(/\//g,"_");
     const verifyUrl = new URL("/verify/"+token,request.url).toString();
     const expiresAt = payload.expiresInDays ? new Date(Date.now()+Math.min(365,Math.max(1,Number(payload.expiresInDays)))*86400000).toISOString() : null;
     const pdf = createUnsignedPdf({title,referenceNumber,issuedAt:at,body,verifyUrl});
@@ -815,7 +815,7 @@ async function escalateStaleReviews(env) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (request.method === "GET" && /^\\/verify\\/[A-Za-z0-9_-]{20,80}$/.test(url.pathname)) {
+    if (request.method === "GET" && /^\/verify\/[A-Za-z0-9_-]{20,80}$/.test(url.pathname)) {
       try {
         const token=url.pathname.split("/").pop();
         const tokenHash=await sha256Hex(token);
@@ -840,7 +840,7 @@ export default {
       const mcpConfigured = Boolean(env.MCP_URL && mcpToken && !mcpToken.startsWith("PENDING_"));
       const aiConfigured = Boolean(env.AI);
       const reviewerAuthConfigured = Boolean(env.ACCESS_TEAM_DOMAIN && env.ACCESS_AUD && reviewerMap);
-      const otpForwardingConfigured = Boolean(otpForwardTo && /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(otpForwardTo));
+      const otpForwardingConfigured = Boolean(otpForwardTo && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(otpForwardTo));
       const ready = db && queue && smtp && mcpConfigured && aiConfigured && reviewerAuthConfigured && otpForwardingConfigured && hashPepper && contactEncryptionKey;
       return Response.json({ ok: ready, database: db, databaseProvider:"turso", queue, smtp, mcpConfigured, aiConfigured, reviewerAuthConfigured, otpForwardingConfigured, hashPepperConfigured:Boolean(hashPepper), contactEncryptionConfigured:Boolean(contactEncryptionKey), mode: "test" }, { status: ready ? 200 : 503 });
     }
