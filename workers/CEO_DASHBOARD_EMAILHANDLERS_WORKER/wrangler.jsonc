@@ -53,7 +53,8 @@
     "EMAIL_WORKER_MODE": "test",
     "GM_REVIEW_SLA_MINUTES": "30",
     "ACCESS_TEAM_DOMAIN": "",
-    "ACCESS_AUD": ""
+    "ACCESS_AUD": "",
+    "EMAIL_PUBLIC_BASE_URL": "https://ceo-dashboard-emailhandlers-worker.jelvan-business-operava.workers.dev"
   },
   "secrets_store_secrets": [
     {
