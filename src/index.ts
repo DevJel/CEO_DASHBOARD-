@@ -168,7 +168,7 @@ export default {
         if (url.pathname === "/api/resource" && request.method === "GET") {
           const uri = url.searchParams.get("uri");
           if (!uri || !uri.startsWith("mcp://")) return json({ error: "A valid MCP resource URI is required." }, 400);
-          const allowedResourceUris = new Set(["mcp://ceo/dashboard", "mcp://ceo/private-memory", "mcp://reports/approved", "mcp://reports/pending", "mcp://learning/approved", "mcp://audit/recent"]);
+          const allowedResourceUris = new Set(["mcp://ceo/dashboard", "mcp://ceo/private-memory", "mcp://reports/approved", "mcp://reports/pending", "mcp://learning/approved", "mcp://audit/recent", "mcp://organization/departments", "mcp://directives/recent"]);
           if (!allowedResourceUris.has(uri)) return json({ error: "Resource is not exposed to the CEO dashboard client." }, 403);
           const result = await cachedMcp(`${claims.sub}:resource:${uri}`, () => mcpRequest(env, "resources/read", { uri }), uri === "mcp://ceo/private-memory" ? 1000 : 5000);
           const contents = Array.isArray(result?.contents) ? result.contents : [];
