@@ -1,6 +1,6 @@
 # CEO_DASHBOARD_EMAILHANDLERS_WORKER — test environment
 
-Dedicated Operava inbound email worker. This is not MailDesk and must not be attached to the existing root-domain catch-all.
+Dedicated Operava inbound email worker. It must not be attached to the existing root-domain catch-all.
 
 - Worker: `CEO_DASHBOARD_EMAILHANDLERS_WORKER`
 - Test recipient: `hello@testing.operavaglobal.com`
@@ -33,6 +33,6 @@ Dedicated Operava inbound email worker. This is not MailDesk and must not be att
 
 ## Test mode
 
-Only the exact address `hello@testing.operavaglobal.com` should route to this Worker. Existing `operavaglobal.com` and `tech.operavaglobal.com` rules must remain unchanged. The root catch-all currently belongs to a different worker and is intentionally not modified.
+Only the exact address `hello@testing.operavaglobal.com` should route to this Worker. Existing `operavaglobal.com` and `tech.operavaglobal.com` rules must remain unchanged. The existing root catch-all is intentionally not modified.
 
 Before production rollout, complete OTP mailbox configuration, attachment malware scanning, reviewer identity/approval APIs, department-specific permissions, retention policy and delivery/bounce/complaint webhook handling. No automated employment disclosure, legal decision, pricing approval, payment change or contractual commitment is allowed.
