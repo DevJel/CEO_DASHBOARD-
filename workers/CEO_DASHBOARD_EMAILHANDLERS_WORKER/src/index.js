@@ -839,7 +839,7 @@ async function reviewApi(request,env,url) {
       "",
       "Kind regards,",
       "LYN FROM OPERAVA"
-    ].join("\\n");
+    ].join("\n");
     try {
       const messageId = await smtpSend(env,recipient,"cs@operavaglobal.com",subject,body,{
         caseId:testId,
