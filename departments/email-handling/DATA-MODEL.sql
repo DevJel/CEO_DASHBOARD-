@@ -83,3 +83,29 @@ CREATE INDEX IF NOT EXISTS idx_email_cases_department_status ON email_cases(depa
 CREATE INDEX IF NOT EXISTS idx_email_cases_sla ON email_cases(status, first_response_due_at);
 CREATE INDEX IF NOT EXISTS idx_email_events_case_time ON email_case_events(case_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_verification_decision ON employment_verification_requests(decision, created_at);
+
+-- Prevent mutation of the audit event ledger. Retention/deletion must use a separately
+-- approved, audited maintenance procedure; normal application roles receive no such privilege.
+CREATE TRIGGER IF NOT EXISTS email_case_events_no_update
+BEFORE UPDATE ON email_case_events
+BEGIN
+  SELECT RAISE(ABORT, 'email_case_events is append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS email_case_events_no_delete
+BEFORE DELETE ON email_case_events
+BEGIN
+  SELECT RAISE(ABORT, 'email_case_events is append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS email_case_approvals_no_update
+BEFORE UPDATE ON email_case_approvals
+BEGIN
+  SELECT RAISE(ABORT, 'email_case_approvals is append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS email_case_approvals_no_delete
+BEFORE DELETE ON email_case_approvals
+BEGIN
+  SELECT RAISE(ABORT, 'email_case_approvals is append-only');
+END;
