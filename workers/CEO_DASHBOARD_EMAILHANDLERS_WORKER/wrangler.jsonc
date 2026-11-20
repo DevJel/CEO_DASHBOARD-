@@ -9,8 +9,15 @@
     "enabled": true,
     "head_sampling_rate": 0.1,
     "redact_query_string": true,
-    "logs": { "enabled": true, "invocation_logs": false, "persist": false },
-    "traces": { "enabled": false, "persist": false }
+    "logs": {
+      "enabled": true,
+      "invocation_logs": false,
+      "persist": false
+    },
+    "traces": {
+      "enabled": false,
+      "persist": false
+    }
   },
   "d1_databases": [
     {
@@ -20,11 +27,17 @@
     }
   ],
   "r2_buckets": [
-    { "binding": "EMAIL_RAW", "bucket_name": "ceo-dashboard-email-handlers-test" }
+    {
+      "binding": "EMAIL_RAW",
+      "bucket_name": "ceo-dashboard-email-handlers-test"
+    }
   ],
   "queues": {
     "producers": [
-      { "binding": "EMAIL_QUEUE", "queue": "ceo-dashboard-email-delay-test" }
+      {
+        "binding": "EMAIL_QUEUE",
+        "queue": "ceo-dashboard-email-delay-test"
+      }
     ],
     "consumers": [
       {
@@ -41,11 +54,30 @@
     "MCP_URL": "https://im-the-ceo-mcp.imtheceomcp.workers.dev"
   },
   "secrets_store_secrets": [
-    { "binding": "SES_SMTP_HOST", "store_id": "d788b8e2a7124ed4983520b7cf9c8357", "secret_name": "SES_SMTP_HOST" },
-    { "binding": "SES_SMTP_PORT", "store_id": "d788b8e2a7124ed4983520b7cf9c8357", "secret_name": "SES_SMTP_PORT" },
-    { "binding": "SES_SMTP_REGION", "store_id": "d788b8e2a7124ed4983520b7cf9c8357", "secret_name": "SES_SMTP_REGION" },
-    { "binding": "SES_SMTP_USERNAME", "store_id": "d788b8e2a7124ed4983520b7cf9c8357", "secret_name": "SES_SMTP_USERNAME" },
-    { "binding": "SES_SMTP_PASSWORD", "store_id": "d788b8e2a7124ed4983520b7cf9c8357", "secret_name": "SES_SMTP_PASSWORD" },
-    { "binding": "MCP_TOKEN", "store_id": "5ee7e9a0c61143849ce9e226fdd30393", "secret_name": "CEO_DASHBOARD_CLIENT_TOKEN" }
+    {
+      "binding": "SES_SMTP_HOST",
+      "store_id": "d788b8e2a7124ed4983520b7cf9c8357",
+      "secret_name": "SES_SMTP_HOST"
+    },
+    {
+      "binding": "SES_SMTP_PORT",
+      "store_id": "d788b8e2a7124ed4983520b7cf9c8357",
+      "secret_name": "SES_SMTP_PORT"
+    },
+    {
+      "binding": "SES_SMTP_REGION",
+      "store_id": "d788b8e2a7124ed4983520b7cf9c8357",
+      "secret_name": "SES_SMTP_REGION"
+    },
+    {
+      "binding": "SES_SMTP_USERNAME",
+      "store_id": "d788b8e2a7124ed4983520b7cf9c8357",
+      "secret_name": "SES_SMTP_USERNAME"
+    },
+    {
+      "binding": "SES_SMTP_PASSWORD",
+      "store_id": "d788b8e2a7124ed4983520b7cf9c8357",
+      "secret_name": "SES_SMTP_PASSWORD"
+    }
   ]
 }
