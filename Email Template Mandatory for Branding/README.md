@@ -45,3 +45,9 @@ Templates use nested presentation tables, inline critical styles, a fluid 600px 
 
 ## Change control
 Treat these files as the approved branding baseline. Any global color, header, footer, or layout change should be made consistently to the General template and every departmental template, then reviewed before deployment.
+
+## Mandatory sender signature block
+- Every General and Department template places a portrait-based sender signature immediately before the dark OPERAVA footer.
+- Portraits are served from the repository's `src/brand/*.webp` assets. Each department uses its matching approved image; General Communications uses `General Manager - Jelvan.webp`.
+- Keep the signature table-based with inline styles for email-client compatibility. Preserve the 88px portrait, purple sender name, role, department email, and website link.
+- The Worker renderer resolves the department from the sender identity and inserts the matching portrait automatically. Do not trust a display name alone to authorize the actual SMTP `From` address.
