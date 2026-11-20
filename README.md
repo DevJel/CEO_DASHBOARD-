@@ -55,7 +55,7 @@ The Worker additionally pins the HTTPS host and `/mcp` path in code. Do not poin
 
 The interface includes the executive overview, inbox, departments, reports/documents, decisions, approvals, goals, projects, risks/incidents, CEO AI information, DIOLE lessons, directives, audit, notifications, CEO private memory, agenda and security/readiness.
 
-The current MCP Worker supplies live read projections for the overview, inbox, decisions, goals, projects, risks, notifications, agenda, approved/pending reports, approved lessons, audit and CEO private memory. Departments and directives remain visibly unavailable until their dedicated backend resources and authorization contracts are implemented. The dashboard must not fabricate those records or enable write actions without a complete MCP workflow.
+The current MCP Worker supplies live read projections for the overview, inbox, decisions, goals, projects, risks, notifications, agenda, approved/pending reports, approved lessons, audit and CEO private memory. Departments and directives now have CEO-only read-only views. Department exposure is limited to the canonical department-key directory; directives expose metadata only. Create/dispatch/edit actions remain disabled until complete MCP authorization, preview/confirmation, idempotency and audit workflows are implemented.
 
 ## Local validation
 
