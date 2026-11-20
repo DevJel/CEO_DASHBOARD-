@@ -3,6 +3,11 @@
   "name": "ceo-dashboard-emailhandlers-worker",
   "account_id": "d33b1b4666f334f763903c86728a3e74",
   "main": "src/index.js",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/brand/*"]
+  },
   "compatibility_date": "2026-11-20",
   "workers_dev": true,
   "observability": {
