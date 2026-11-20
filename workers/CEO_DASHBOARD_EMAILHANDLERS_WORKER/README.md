@@ -65,6 +65,23 @@ Generated documents are PDF only, unsigned, reference-numbered and independently
 - templates/ — department email templates
 - docs/ — API, process, security and operations guides
 
+
+## Mandatory outbound email branding and SMTP test
+
+All outbound Worker messages rendered by `smtpSend()` use the mandatory OPERAVA HTML shell maintained at `Email Template Mandatory for Branding/General/operava-general.html`. The Worker renderer mirrors that approved HTML structure and applies department-specific header, persona, sender contact, case reference, date, and message content. Department variants are maintained under `Email Template Mandatory for Branding/Departments/`; the shared header, palette, content panel and footer must remain aligned.
+
+The renderer escapes all plain-text body content and all dynamic text values before inserting them into HTML. Campaign and approved case messages use the same SMTP renderer. The SMTP envelope sender remains the department address selected by the Worker; a visible template signature is not proof of SES identity verification.
+
+A GM/CEO-only SMTP diagnostic endpoint is available after deployment:
+
+- `POST /api/smtp-test`
+- JSON body: `{"to":"recipient@example.com"}`
+- Sends one clearly labeled test email from `cs@operavaglobal.com` using the mandatory branded template.
+- Success returns `provider: "aws-ses-smtp"`, `status: "smtp_accepted"`, and the SES SMTP Message-ID.
+- Failure returns a generic diagnostic response; detailed credential values are never returned or logged.
+
+Use a mailbox you control. SES sandbox accounts can deliver only to verified recipients. This endpoint is a controlled diagnostic and is not a bulk-send route.
+
 ## Current release state
 
 The dedicated Turso database and migrations exist. The exact Email Routing rule and MX records for hello@testing.operavaglobal.com are configured to this Worker; the existing root-domain catch-all was not changed.
