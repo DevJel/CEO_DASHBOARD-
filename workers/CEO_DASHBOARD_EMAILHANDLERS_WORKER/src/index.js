@@ -680,7 +680,7 @@ export default {
         Promise.resolve(Boolean(env.EMAIL_QUEUE)),
         Promise.all([env.SES_SMTP_HOST.get(), env.SES_SMTP_PORT.get(), env.SES_SMTP_REGION.get(), env.SES_SMTP_USERNAME.get(), env.SES_SMTP_PASSWORD.get()]).then(x => x.every(Boolean)),
         env.EMAIL_REVIEWER_MAP?.get?.().then(value => { try { return Object.keys(JSON.parse(value||"{}")).length > 0; } catch { return false; } }).catch(() => false) || Promise.resolve(false),
-        (typeof env.OTP_FORWARD_TO === "string" ? Promise.resolve(env.OTP_FORWARD_TO) : env.OTP_FORWARD_TO?.get?.()).catch(() => "")
+        Promise.resolve(typeof env.OTP_FORWARD_TO === "string" ? env.OTP_FORWARD_TO : (env.OTP_FORWARD_TO?.get?.() || "")).catch(() => "")
       ]);
       const mcpConfigured = Boolean(env.MCP_URL && env.MCP_TOKEN);
       const aiConfigured = Boolean(env.AI);
