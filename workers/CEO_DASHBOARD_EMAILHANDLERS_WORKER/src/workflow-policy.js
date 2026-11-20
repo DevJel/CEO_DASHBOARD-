@@ -5,8 +5,8 @@ export function ticketNumber(caseId, receivedAt) {
   const date = new Date(receivedAt);
   if (Number.isNaN(date.getTime())) throw new Error("A valid receipt timestamp is required.");
   const datePart = date.toISOString().slice(2,10).replace(/-/g,"");
-  const idPart = String(caseId || "").replace(/[^a-z0-9]/gi,"").slice(0,8).toUpperCase();
-  if (idPart.length !== 8) throw new Error("A valid case identifier is required.");
+  const idPart = String(caseId || "").replace(/[^a-z0-9]/gi,"").slice(0,12).toUpperCase();
+  if (idPart.length !== 12) throw new Error("A valid case identifier is required.");
   return "OPV-" + datePart + "-" + idPart;
 }
 
