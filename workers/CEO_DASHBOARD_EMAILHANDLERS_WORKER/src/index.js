@@ -360,24 +360,32 @@ async function sendAcknowledgement(caseId, env, receivedAt) {
   const at = new Date().toISOString();
   await emailDb(env).prepare("INSERT INTO email_delivery_attempts (id,case_id,idempotency_key,provider,status,attempted_at) VALUES (?,?,?,?,?,?)")
     .bind(attemptId,caseId,idempotencyKey,"aws-ses-smtp","attempting",at).run();
+  const from = DEPARTMENT_SENDERS[row.category] || DEPARTMENT_SENDERS.general;
+  let messageId;
   try {
     const recipient = await decryptContactAddress(env,row.sender_ciphertext,row.sender_nonce);
-    const from = DEPARTMENT_SENDERS[row.category] || DEPARTMENT_SENDERS.general;
-    const messageId = await smtpSend(env,recipient,from,"We received your inquiry — Ticket " + reference,body,{
+    messageId = await smtpSend(env,recipient,from,"We received your inquiry — Ticket " + reference,body,{
       caseId:reference,fromName:persona.nickname.toUpperCase()+" FROM OPERAVA",
       preheader:"Your Operava inquiry has been received. Ticket "+reference+".",
       inReplyTo:row.provider_message_id,references:row.provider_message_id
     });
-    await emailDb(env).prepare("UPDATE email_delivery_attempts SET status='sent',provider_message_id=? WHERE id=?").bind(messageId,attemptId).run();
-    await audit(env,caseId,"email.acknowledgement_sent",{provider:"aws-ses-smtp",ticketNumber:reference,from});
-    return {status:"sent",ticketNumber:reference};
   } catch {
-    await emailDb(env).prepare("UPDATE email_delivery_attempts SET status='outcome_unknown',error_code='acknowledgement_smtp_outcome_unknown' WHERE id=?").bind(attemptId).run();
-    await audit(env,caseId,"email.acknowledgement_delivery_reconciliation_required",{errorCode:"acknowledgement_smtp_outcome_unknown",ticketNumber:reference});
+    await emailDb(env).prepare("UPDATE email_delivery_attempts SET status='outcome_unknown',error_code='acknowledgement_smtp_outcome_unknown' WHERE id=?").bind(attemptId).run().catch(()=>{});
+    await audit(env,caseId,"email.acknowledgement_delivery_reconciliation_required",{errorCode:"acknowledgement_smtp_outcome_unknown",ticketNumber:reference}).catch(()=>{});
     await notifyOps(env,"acknowledgement","smtp_outcome_unknown",caseId);
     console.error("Acknowledgement delivery requires reconciliation.",{caseId,errorCode:"acknowledgement_smtp_outcome_unknown"});
     return {status:"outcome_unknown",ticketNumber:reference};
   }
+  try {
+    await emailDb(env).prepare("UPDATE email_delivery_attempts SET status='sent',provider_message_id=? WHERE id=?").bind(messageId,attemptId).run();
+  } catch {
+    await emailDb(env).prepare("UPDATE email_delivery_attempts SET status='outcome_unknown',error_code='acknowledgement_state_persist_failed' WHERE id=?").bind(attemptId).run().catch(()=>{});
+    await audit(env,caseId,"email.acknowledgement_delivery_reconciliation_required",{errorCode:"acknowledgement_state_persist_failed",ticketNumber:reference}).catch(()=>{});
+    await notifyOps(env,"acknowledgement","delivery_state_persist_failed",caseId);
+    return {status:"outcome_unknown",ticketNumber:reference};
+  }
+  await audit(env,caseId,"email.acknowledgement_sent",{provider:"aws-ses-smtp",ticketNumber:reference,from}).catch(()=>{});
+  return {status:"sent",ticketNumber:reference};
 }
 function htmlEscape(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 function base64(s) { return btoa(unescape(encodeURIComponent(s))); }
