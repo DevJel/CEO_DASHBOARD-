@@ -48,7 +48,7 @@ test("email template escapes untrusted body and header values", () => {
   assert.doesNotMatch(html, /<img src=x/);
   assert.doesNotMatch(html, /<script>/);
   assert.match(html, /&lt;script&gt;/);
-  assert.match(html, /A&amp;B &quot;Team&quot;/);
+  assert.match(html, /A&amp;B &quot;TEAM&quot;/);
   assert.match(html, /&lt;unsafe&gt;/);
 });
 
