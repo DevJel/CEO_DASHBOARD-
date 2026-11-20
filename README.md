@@ -57,6 +57,17 @@ The interface includes the executive overview, inbox, departments, reports/docum
 
 The current MCP Worker supplies live read projections for the overview, inbox, decisions, goals, projects, risks, notifications, agenda, approved/pending reports, approved lessons, audit and CEO private memory. Departments and directives now have CEO-only read-only views. Department exposure is limited to the canonical department-key directory; directives expose metadata only. Create/dispatch/edit actions remain disabled until complete MCP authorization, preview/confirmation, idempotency and audit workflows are implemented.
 
+## Operava Global Email Handling Department
+
+The repository owns a separate department policy module at `src/departments/email-handling/` with its full governance and operating documentation under `departments/email-handling/`. This module is **local to the CEO Dashboard Worker and is not connected to the CEO MCP**. It has no MCP resource/tool calls, no MCP token dependency and no shared MCP database writes.
+
+The local Access-protected backend currently exposes:
+- `GET /api/email-policy` — versioned policy, department aliases, SLA targets and employment-verification disclosure controls.
+- `POST /api/email-policy/assess-inbound` — deterministic department/SLA/risk escalation assessment; it does not receive or send email.
+- `POST /api/email-policy/evaluate` — employment-verification policy assessment. It deliberately cannot approve release because authenticated, persisted HR and Compliance approval evidence is not yet connected.
+
+Full policy, workflows, templates, security requirements, proposed (not applied) SQL schema and implementation status are in `departments/email-handling/`. Actual mailbox ingestion, durable case management, employee/consent lookup, attachment scanning, outbound SES/Gmail delivery and SLA scheduling are not activated. Do not treat policy endpoints as a production email service or an authorization to disclose employee information.
+
 ## Local validation
 
 ```bash
