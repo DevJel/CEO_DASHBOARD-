@@ -113,12 +113,12 @@ function decodeMimePart(content, transferEncoding) {
   const encoding = String(transferEncoding || "").toLowerCase();
   if (encoding === "base64") {
     try {
-      const compact = content.replace(/\\s+/g, "");
+      const compact = content.replace(/\s+/g, "");
       return decoder.decode(Uint8Array.from(atob(compact), c => c.charCodeAt(0)));
     } catch { return ""; }
   }
   if (encoding === "quoted-printable") {
-    const decoded = content.replace(/=\\r?\\n/g, "").replace(/=([0-9A-F]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)));
+    const decoded = content.replace(/=\r?\n/g, "").replace(/=([0-9A-F]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)));
     return decoder.decode(Uint8Array.from(decoded, c => c.charCodeAt(0)));
   }
   return content;
@@ -129,24 +129,24 @@ function bodyText(rawBody, mainHeaders = {}) {
   const parts = boundary ? rawBody.split("--" + boundary) : [rawBody];
   const extracted = [];
   for (const part of parts) {
-    const trimmed = part.replace(/^\\r?\\n/, "").replace(/\\r?\\n--?\\s*$/, "");
-    const split = trimmed.search(/\\r?\\n\\r?\\n/);
+    const trimmed = part.replace(/^\r?\n/, "").replace(/\r?\n--?\s*$/, "");
+    const split = trimmed.search(/\r?\n\r?\n/);
     const partHeadersText = split >= 0 ? trimmed.slice(0, split) : "";
-    const payload = split >= 0 ? trimmed.slice(split).replace(/^\\r?\\n\\r?\\n/, "") : trimmed;
+    const payload = split >= 0 ? trimmed.slice(split).replace(/^\r?\n\r?\n/, "") : trimmed;
     const partHeaders = {};
-    for (const line of partHeadersText.replace(/\\r?\\n[ \\t]+/g, " ").split(/\\r?\\n/)) {
+    for (const line of partHeadersText.replace(/\r?\n[ \t]+/g, " ").split(/\r?\n/)) {
       const at = line.indexOf(":");
       if (at > 0) partHeaders[line.slice(0, at).trim().toLowerCase()] = line.slice(at + 1).trim();
     }
     const disposition = partHeaders["content-disposition"] || "";
     const type = (partHeaders["content-type"] || contentType || "text/plain").toLowerCase();
-    if (/attachment/i.test(disposition) || /filename\\s*=/i.test(disposition)) continue;
+    if (/attachment/i.test(disposition) || /filename\s*=/i.test(disposition)) continue;
     if (!type.includes("text/plain") && !type.includes("text/html")) continue;
     let decoded = decodeMimePart(payload, partHeaders["content-transfer-encoding"] || mainHeaders["content-transfer-encoding"]);
-    if (type.includes("text/html")) decoded = decoded.replace(/<(script|style)[^>]*>[\\s\\S]*?<\\/\\1>/gi, " ").replace(/<[^>]*>/g, " ");
+    if (type.includes("text/html")) decoded = decoded.replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]*>/g, " ");
     extracted.push(decoded);
   }
-  return extracted.join(" ").replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/\\s+/g, " ").slice(0, 12000);
+  return extracted.join(" ").replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/\s+/g, " ").slice(0, 12000);
 }
 function categoryFor(to, subject, body, headers) {
   const text = (subject + " " + body).toLowerCase();
