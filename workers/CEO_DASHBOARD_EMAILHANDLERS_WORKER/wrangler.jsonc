@@ -79,6 +79,11 @@
       "binding": "SES_SMTP_PASSWORD",
       "store_id": "d788b8e2a7124ed4983520b7cf9c8357",
       "secret_name": "SES_SMTP_PASSWORD"
+    },
+    {
+      "binding": "MCP_TOKEN",
+      "store_id": "d788b8e2a7124ed4983520b7cf9c8357",
+      "secret_name": "CEO_MCP_EMAIL_HANDLER_TOKEN"
     }
   ]
 }
