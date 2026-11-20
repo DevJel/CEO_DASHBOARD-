@@ -187,6 +187,32 @@ export default {
             source: "CEO_DASHBOARD_LOCAL_POLICY"
           }, request, 0);
         }
+        if (url.pathname === "/api/email-policy/assess-inbound" && request.method === "POST") {
+          const raw = await request.text();
+          if (raw.length > 4096) return json({ error: "Request body too large." }, 413);
+          let body: Record<string, unknown>;
+          try { body = JSON.parse(raw) as Record<string, unknown>; } catch { return json({ error: "Invalid JSON request." }, 400); }
+          const departments = new Set(Object.keys(DEPARTMENT_ALIASES));
+          const priorities = new Set(Object.keys(SLA_MINUTES));
+          if (typeof body.department !== "string" || !departments.has(body.department) ||
+              typeof body.priority !== "string" || !priorities.has(body.priority)) {
+            return json({ error: "A recognized department and priority are required." }, 400);
+          }
+          const riskKeys = ["legalThreat", "regulatoryConcern", "privacyRisk", "reputationalRisk", "executiveInvolvement", "fraudIndicator", "authenticityConcern"];
+          if (riskKeys.some(key => body[key] !== undefined && typeof body[key] !== "boolean")) return json({ error: "Risk indicators must be boolean values." }, 400);
+          const assessment = assessInboundEmail({
+            department: body.department as keyof typeof DEPARTMENT_ALIASES,
+            priority: body.priority as keyof typeof SLA_MINUTES,
+            legalThreat: body.legalThreat as boolean | undefined,
+            regulatoryConcern: body.regulatoryConcern as boolean | undefined,
+            privacyRisk: body.privacyRisk as boolean | undefined,
+            reputationalRisk: body.reputationalRisk as boolean | undefined,
+            executiveInvolvement: body.executiveInvolvement as boolean | undefined,
+            fraudIndicator: body.fraudIndicator as boolean | undefined,
+            authenticityConcern: body.authenticityConcern as boolean | undefined
+          });
+          return privateJson({ policyVersion: EMAIL_HANDLING_POLICY_VERSION, assessment, source: "CEO_DASHBOARD_LOCAL_POLICY", automatedSend: false }, request, 0);
+        }
         if (url.pathname === "/api/email-policy/evaluate" && request.method === "POST") {
           const raw = await request.text();
           if (raw.length > 8192) return json({ error: "Request body too large." }, 413);
