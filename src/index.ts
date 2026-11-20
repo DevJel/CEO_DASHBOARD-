@@ -1,4 +1,4 @@
-import { assessInboundEmail, DEPARTMENT_ALIASES, EMAIL_HANDLING_POLICY_VERSION, EMPLOYMENT_VERIFICATION_ALLOWED_FIELDS, EMPLOYMENT_VERIFICATION_PROHIBITED_FIELDS, evaluateEmploymentVerification, SLA_MINUTES } from "./departments/email-handling";
+import { assessInboundEmail, COMMUNICATION_TEMPLATES, DEPARTMENT_ALIASES, EMAIL_HANDLING_POLICY_VERSION, EMPLOYMENT_VERIFICATION_ALLOWED_FIELDS, EMPLOYMENT_VERIFICATION_PROHIBITED_FIELDS, evaluateEmploymentVerification, SLA_MINUTES } from "./departments/email-handling";
 interface SecretBinding { get(): Promise<string>; }
 interface Env {
   MCP_URL: SecretBinding;
@@ -185,6 +185,14 @@ export default {
               requireHrAndComplianceApproval: true
             },
             source: "CEO_DASHBOARD_LOCAL_POLICY"
+          }, request, 0);
+        }
+        if (url.pathname === "/api/email-policy/templates" && request.method === "GET") {
+          return privateJson({
+            policyVersion: EMAIL_HANDLING_POLICY_VERSION,
+            templates: COMMUNICATION_TEMPLATES,
+            signatureFormat: "[Authorized Employee Name]\\n[Department Name]\\nOperava Global\\n[Official Department Alias]\\nwww.operavaglobal.com",
+            confidentialityFooter: "This email and any attachments may contain confidential and privileged information intended solely for the named recipient. Unauthorized use, disclosure, copying, or distribution is prohibited. If you have received this communication in error, please notify the sender immediately and delete the message. © Operava Global. All Rights Reserved."
           }, request, 0);
         }
         if (url.pathname === "/api/email-policy/assess-inbound" && request.method === "POST") {
