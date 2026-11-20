@@ -95,7 +95,7 @@ The database and migration tables are already present in Turso. CI includes Turs
 - Replace the placeholder Turso auth token with a database-scoped token.
 - Replace the placeholder CEO_MCP token with the restricted email-handler credential.
 - Supply and test the restricted OTP destination.
-- Populate Access issuer/audience and GM, CEO and department reviewer role map.
+- Populate Access issuer/audience and GM, Auditor, CEO and department reviewer role map. The role directory must explicitly assign the `auditor` role to the authorized auditor identity; no reviewer role is inferred from email address or title.
 - Deploy the Turso-backed Worker only after those values are valid.
 - Verify the CEO Dashboard proxy, navigation, AI Playground and reviewer UI.
 - Complete malware scanning, approved retention/deletion and SES bounce/complaint processing.
