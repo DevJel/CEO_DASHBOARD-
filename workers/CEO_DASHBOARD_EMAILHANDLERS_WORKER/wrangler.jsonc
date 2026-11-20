@@ -15,7 +15,7 @@
       "persist": false
     },
     "traces": {
-      "enabled": false,
+      "enabled": true,
       "persist": false
     }
   },
@@ -52,7 +52,9 @@
   },
   "vars": {
     "MCP_URL": "https://im-the-ceo-mcp.imtheceomcp.workers.dev",
-    "EMAIL_WORKER_LOGICAL_NAME": "CEO_DASHBOARD_EMAILHANDLERS_WORKER"
+    "EMAIL_WORKER_LOGICAL_NAME": "CEO_DASHBOARD_EMAILHANDLERS_WORKER",
+    "EMAIL_WORKER_MODE": "test",
+    "GM_REVIEW_SLA_MINUTES": "30"
   },
   "secrets_store_secrets": [
     {
@@ -85,5 +87,13 @@
       "store_id": "d788b8e2a7124ed4983520b7cf9c8357",
       "secret_name": "CEO_MCP_EMAIL_HANDLER_TOKEN"
     }
-  ]
+  ],
+  "ai": {
+    "binding": "AI"
+  },
+  "triggers": {
+    "crons": [
+      "*/5 * * * *"
+    ]
+  }
 }
