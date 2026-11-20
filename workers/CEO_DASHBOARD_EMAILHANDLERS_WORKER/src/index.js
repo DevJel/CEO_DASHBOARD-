@@ -624,6 +624,135 @@ async function handleQueued(batch, env) {
     }
   }
 }
+async function campaignSignalHash(env,department,category) {
+  const result=await getMcpContext(env,[department],category);
+  if(!result.connected||!Array.isArray(result.contexts)||!result.contexts.length) throw new Error("The department has not supplied an active CEO_MCP context signal.");
+  return await sha256Hex(JSON.stringify(result.contexts));
+}
+async function campaignContentHash(env,campaign) {
+  const template=await emailDb(env).prepare("SELECT subject_template,body_template,version FROM email_templates WHERE template_key=? AND active=1").bind(campaign.template_key).first();
+  if(!template) throw new Error("Campaign template is missing or inactive.");
+  return {template,hash:await sha256Hex(JSON.stringify({
+    campaign_id:campaign.campaign_id,department:campaign.department,campaign_name:campaign.campaign_name,
+    region_code:campaign.region_code,country_code:campaign.country_code,locale:campaign.locale,timezone:campaign.timezone,
+    holiday_key:campaign.holiday_key,template_key:campaign.template_key,template_version:template.version,
+    audience_segment:campaign.audience_segment,consent_snapshot_ref:campaign.consent_snapshot_ref,
+    scheduled_at:campaign.scheduled_at,department_signal_hash:campaign.department_signal_hash
+  }))};
+}
+async function campaignEvent(env,campaignId,eventType,actor,details={}) {
+  await emailDb(env).prepare("INSERT INTO email_campaign_events (id,campaign_id,event_type,event_at,actor,details_json) VALUES (?,?,?,?,?,?)")
+    .bind(crypto.randomUUID(),campaignId,eventType,new Date().toISOString(),actor,JSON.stringify(details)).run();
+}
+async function finishCampaignIfDone(env,campaignId) {
+  const counts=await emailDb(env).prepare("SELECT SUM(CASE WHEN status='queued' THEN 1 ELSE 0 END) AS queued,SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failed FROM email_campaign_recipients WHERE campaign_id=?").bind(campaignId).first();
+  if(Number(counts?.queued||0)===0) {
+    const status=Number(counts?.failed||0)>0?"blocked":"sent";
+    await emailDb(env).prepare("UPDATE email_campaign_schedules SET status=?,updated_at=? WHERE campaign_id=? AND status='sending'").bind(status,new Date().toISOString(),campaignId).run();
+    await campaignEvent(env,campaignId,status==="sent"?"campaign.sent":"campaign.completed_with_failures","system",{failedRecipients:Number(counts?.failed||0)});
+  }
+}
+async function sendCampaignRecipient(campaignId,recipientId,env,message) {
+  const campaign=await emailDb(env).prepare("SELECT * FROM email_campaign_schedules WHERE campaign_id=?").bind(campaignId).first();
+  const recipient=await emailDb(env).prepare("SELECT * FROM email_campaign_recipients WHERE id=? AND campaign_id=?").bind(recipientId,campaignId).first();
+  if(!campaign||campaign.status!=="sending"||!recipient||recipient.status!=="queued") { message.ack(); return; }
+  const profile=await emailDb(env).prepare("SELECT display_name,contact_type,country_code,consent_status,marketing_consent_at,marketing_consent_evidence_ref FROM email_contact_profiles WHERE sender_hash=?").bind(recipient.recipient_hash).first();
+  const suppressed=await emailDb(env).prepare("SELECT recipient_hash FROM email_suppressions WHERE recipient_hash=? AND scope IN ('marketing','all_non_transactional')").bind(recipient.recipient_hash).first();
+  if(!profile||profile.consent_status!=="opted_in"||!profile.marketing_consent_at||!profile.marketing_consent_evidence_ref||suppressed) {
+    await emailDb(env).prepare("UPDATE email_campaign_recipients SET status='suppressed' WHERE id=? AND status='queued'").bind(recipientId).run();
+    await campaignEvent(env,campaignId,"campaign.recipient_suppressed","system",{recipientHash:recipient.recipient_hash,reason:"consent_or_suppression_check"});
+    await finishCampaignIfDone(env,campaignId);
+    message.ack(); return;
+  }
+  const claim=await emailDb(env).prepare("UPDATE email_campaign_recipients SET status='failed' WHERE id=? AND status='queued'").bind(recipientId).run();
+  if(Number(claim?.meta?.changes||0)!==1) { message.ack(); return; }
+  const base=String(env.EMAIL_PUBLIC_BASE_URL||"").replace(/\/+$/,"");
+  if(!base||!base.startsWith("https://")) {
+    await campaignEvent(env,campaignId,"campaign.delivery_blocked","system",{reason:"unsubscribe_public_base_missing"});
+    await finishCampaignIfDone(env,campaignId);
+    message.ack(); return;
+  }
+  try {
+    const email=await decryptContactAddress(env,recipient.recipient_ciphertext,recipient.recipient_nonce);
+    const tokenBytes=crypto.getRandomValues(new Uint8Array(32));
+    const token=base64Bytes(tokenBytes).replace(/=/g,"").replace(/\+/g,"-").replace(/\//g,"_");
+    const tokenHash=await sha256Hex(token);
+    const at=new Date().toISOString();
+    await emailDb(env).prepare("INSERT INTO email_unsubscribe_tokens (token_hash,sender_hash,campaign_id,created_at,expires_at,status) VALUES (?,?,?,?,?,'active')")
+      .bind(tokenHash,recipient.recipient_hash,campaignId,at,new Date(Date.now()+365*86400000).toISOString()).run();
+    const unsubscribeUrl=base+"/unsubscribe/"+token;
+    const template=await emailDb(env).prepare("SELECT subject_template,body_template FROM email_templates WHERE template_key=? AND active=1").bind(campaign.template_key).first();
+    if(!template) throw new Error("Campaign template is unavailable.");
+    const personas={
+      hr:{name:"Joan",title:"Recruitment Assistant",alias:"talents@operavaglobal.com"},
+      sales:{name:"Kai",title:"Partnerships Coordinator",alias:"partnerships@operavaglobal.com"},
+      marketing:{name:"Mira",title:"Marketing Coordinator",alias:"partnerships@operavaglobal.com"},
+      support:{name:"Lyn",title:"Customer Service Representative",alias:"cs@operavaglobal.com"}
+    };
+    const persona=personas[campaign.department]||personas.marketing;
+    const replace=(value)=>String(value||"")
+      .replace(/\{\{recipient_name\}\}/g,clean(profile.display_name||"there"))
+      .replace(/\{\{holiday_name\}\}/g,clean(campaign.holiday_key||"the holiday season"))
+      .replace(/\{\{persona_name\}\}/g,persona.name)
+      .replace(/\{\{persona_title\}\}/g,persona.title)
+      .replace(/\{\{department_alias\}\}/g,persona.alias)
+      .replace(/\{\{unsubscribe_link\}\}/g,unsubscribeUrl);
+    const from=persona.alias;
+    const messageId=await smtpSend(env,email,from,replace(template.subject_template),replace(template.body_template),{listUnsubscribe:unsubscribeUrl});
+    await emailDb(env).prepare("UPDATE email_campaign_recipients SET status='sent',provider_message_id=?,sent_at=? WHERE id=?").bind(messageId,new Date().toISOString(),recipientId).run();
+    await campaignEvent(env,campaignId,"campaign.recipient_sent","system",{recipientHash:recipient.recipient_hash,providerMessageId:messageId});
+  } catch {
+    await campaignEvent(env,campaignId,"campaign.recipient_failed","system",{recipientHash:recipient.recipient_hash,reason:"delivery_or_render_failure; manual review required"});
+  }
+  await finishCampaignIfDone(env,campaignId);
+  message.ack();
+}
+async function processDueCampaigns(env) {
+  const now=new Date().toISOString();
+  const due=await emailDb(env).prepare("SELECT * FROM email_campaign_schedules WHERE status='scheduled' AND scheduled_at<=? ORDER BY scheduled_at LIMIT 20").bind(now).all();
+  for(const campaign of due.results||[]) {
+    let signal;
+    try { signal=await campaignSignalHash(env,campaign.department,campaign.category); }
+    catch {
+      await emailDb(env).prepare("UPDATE email_campaign_schedules SET status='blocked',updated_at=? WHERE campaign_id=? AND status='scheduled'").bind(now,campaign.campaign_id).run();
+      await campaignEvent(env,campaign.campaign_id,"campaign.blocked","system",{reason:"department_signal_unavailable"});
+      continue;
+    }
+    if(signal!==campaign.department_signal_hash) {
+      await emailDb(env).prepare("UPDATE email_campaign_schedules SET status='blocked',updated_at=? WHERE campaign_id=? AND status='scheduled'").bind(now,campaign.campaign_id).run();
+      await campaignEvent(env,campaign.campaign_id,"campaign.blocked","system",{reason:"department_signal_changed_since_approval"});
+      continue;
+    }
+    await emailDb(env).prepare("UPDATE email_campaign_schedules SET status='sending',updated_at=? WHERE campaign_id=? AND status='scheduled'").bind(now,campaign.campaign_id).run();
+    await campaignEvent(env,campaign.campaign_id,"campaign.send_started","system",{scheduledAt:campaign.scheduled_at});
+  }
+  const active=await emailDb(env).prepare("SELECT campaign_id FROM email_campaign_schedules WHERE status='sending' LIMIT 20").all();
+  for(const campaign of active.results||[]) {
+    const queued=await emailDb(env).prepare("SELECT id FROM email_campaign_recipients WHERE campaign_id=? AND status='queued' LIMIT 100").bind(campaign.campaign_id).all();
+    for(const recipient of queued.results||[]) {
+      await env.EMAIL_QUEUE.send({stage:"campaign_send",campaignId:campaign.campaign_id,recipientId:recipient.id});
+    }
+  }
+}
+async function unsubscribeEndpoint(request,env,url) {
+  const token=url.pathname.split("/").pop()||"";
+  if(!/^[A-Za-z0-9_-]{30,80}$/.test(token)) return new Response("Invalid unsubscribe link.",{status:404});
+  const tokenHash=await sha256Hex(token);
+  const record=await emailDb(env).prepare("SELECT sender_hash,campaign_id,status,expires_at FROM email_unsubscribe_tokens WHERE token_hash=?").bind(tokenHash).first();
+  if(!record||record.status!=="active"||(record.expires_at&&record.expires_at<new Date().toISOString())) return new Response("This unsubscribe link is invalid or has expired.",{status:404});
+  if(request.method==="GET") {
+    return new Response("<!doctype html><html><meta charset='utf-8'><title>Unsubscribe</title><body style='font:16px Arial;max-width:560px;margin:48px auto;padding:20px'><h2>Unsubscribe from Operava Global marketing emails</h2><p>Confirm below to stop future marketing emails to this address.</p><form method='post'><button style='padding:10px 18px'>Confirm unsubscribe</button></form></body></html>",{headers:{"content-type":"text/html; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
+  }
+  if(request.method!=="POST") return new Response("Method not allowed.",{status:405});
+  const at=new Date().toISOString();
+  await emailDb(env).prepare("INSERT INTO email_suppressions (recipient_hash,scope,reason,source,created_at) VALUES (?,'marketing','unsubscribe','one-click-campaign',?) ON CONFLICT(recipient_hash) DO UPDATE SET scope='marketing',reason='unsubscribe',source='one-click-campaign',created_at=excluded.created_at")
+    .bind(record.sender_hash,at).run();
+  await emailDb(env).prepare("UPDATE email_contact_profiles SET consent_status='opted_out',email_ciphertext=NULL,email_nonce=NULL,marketing_consent_at=NULL,marketing_consent_evidence_ref=NULL,updated_at=? WHERE sender_hash=?").bind(at,record.sender_hash).run();
+  await emailDb(env).prepare("UPDATE email_campaign_recipients SET status='suppressed' WHERE recipient_hash=? AND status='queued'").bind(record.sender_hash).run();
+  await emailDb(env).prepare("UPDATE email_unsubscribe_tokens SET status='used',used_at=? WHERE token_hash=?").bind(at,tokenHash).run();
+  if(record.campaign_id) await campaignEvent(env,record.campaign_id,"campaign.unsubscribe_confirmed","external",{senderHash:record.sender_hash});
+  return new Response("You have been unsubscribed from Operava Global marketing emails.",{headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
+}
 async function reviewApi(request,env,url) {
   const path = url.pathname;
   const isQueue = path === "/api/review-queue";
