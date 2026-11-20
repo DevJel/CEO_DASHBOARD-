@@ -15,7 +15,7 @@ const base = {
   integrity: "clear",
   hrApproval: true,
   complianceApproval: true,
-  requestedFields: ["employee_name", "employment_start_date", "employment_status", "salary"]
+  requestedFields: ["employee_name", "employment_start_date", "employment_status"]
 };
 
 test("employment verification rejects missing consent", () => {
@@ -39,8 +39,20 @@ test("standard verification releases only allowlisted fields", () => {
   const result = evaluateEmploymentVerification(base);
   assert.equal(result.status, "APPROVED");
   assert.deepEqual(result.allowedFields, ["employee_name", "employment_start_date", "employment_status"]);
-  assert.deepEqual(result.prohibitedFieldsRequested, ["salary"]);
+  assert.deepEqual(result.prohibitedFieldsRequested, []);
+});
+
+test("requests containing prohibited fields are rejected without partial disclosure", () => {
+  const result = evaluateEmploymentVerification({ ...base, requestedFields: ["employee_name", "salary"] });
+  assert.equal(result.status, "REJECTED");
+  assert.deepEqual(result.allowedFields, []);
+  assert.match(result.reason, /prohibited/);
   assert.ok(EMPLOYMENT_VERIFICATION_PROHIBITED_FIELDS.includes("salary"));
+});
+
+test("empty or unknown disclosure scopes are rejected", () => {
+  assert.equal(evaluateEmploymentVerification({ ...base, requestedFields: [] }).status, "REJECTED");
+  assert.equal(evaluateEmploymentVerification({ ...base, requestedFields: ["employee_name", "unknown_field"] }).status, "REJECTED");
 });
 
 test("inbound assessment calculates SLA and mandatory escalation", () => {
