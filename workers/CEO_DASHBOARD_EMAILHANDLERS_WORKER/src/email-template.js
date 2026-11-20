@@ -53,15 +53,15 @@ export function renderOperavaEmail({
   const signatureHtml = '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:20px;border-top:1px solid #E4D8FF;"><tr><td width="104" valign="middle" style="padding:16px 16px 0 0;"><img src="' + signatureImage + '" width="88" height="88" alt="' + escapeHtml(department.persona) + '" style="display:block;width:88px;height:88px;border-radius:50%;border:3px solid #E9DEFF;object-fit:cover;"></td><td valign="middle" style="padding-top:16px;font-family:Inter,Segoe UI,Helvetica,Arial,sans-serif;"><div style="font-size:14px;line-height:22px;font-weight:700;color:#1B1B21;">' + escapeHtml(signOff) + '</div><div style="font-size:15px;line-height:22px;font-weight:900;letter-spacing:.3px;color:#7C3AED;padding-top:3px;">' + escapeHtml(String(senderName || (department.persona + " FROM OPERAVA")).toUpperCase()) + '</div><div style="font-size:12px;line-height:19px;color:#6E6884;padding-top:2px;">' + escapeHtml(department.role) + ' · OPERAVA Global Solutions</div><div style="font-size:12px;line-height:19px;padding-top:3px;"><a href="mailto:' + escapeHtml(department.email) + '" style="color:#7C3AED;text-decoration:none;">' + escapeHtml(department.email) + '</a></div><div style="font-size:11px;line-height:17px;color:#8C84A6;padding-top:2px;"><a href="https://www.operavaglobal.com" style="color:#8C84A6;text-decoration:none;">www.operavaglobal.com</a></div></td></tr></table>';
   const replacements = {
     "{{EMAIL_TITLE}}": "OPERAVA " + department.name + " — Official Correspondence",
-    "{{PREHEADER}}": preheader,
-    "{{GREETING}}": greeting,
+    "{{PREHEADER}}": escapeHtml(preheader),
+    "{{GREETING}}": escapeHtml(greeting),
     "{{BODY_HTML}}": safeBody(bodyText),
-    "{{CASE_ID}}": caseId || "N/A",
-    "{{DATE}}": date,
-    "{{CLOSING_MESSAGE}}": closingMessage,
-    "{{SIGN_OFF}}": signOff,
+    "{{CASE_ID}}": escapeHtml(caseId || "N/A"),
+    "{{DATE}}": escapeHtml(date),
+    "{{CLOSING_MESSAGE}}": escapeHtml(closingMessage),
+    "{{SIGN_OFF}}": escapeHtml(signOff),
     "{{SIGNATURE_HTML}}": signatureHtml,
-    "{{FOOTER_NOTICE}}": footerNotice
+    "{{FOOTER_NOTICE}}": escapeHtml(footerNotice)
   };
   let html = TEMPLATE;
   for (const [token, value] of Object.entries(replacements)) html = html.split(token).join(value);
