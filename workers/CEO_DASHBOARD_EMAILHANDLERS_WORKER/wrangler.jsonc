@@ -57,8 +57,8 @@
     "EMAIL_WORKER_LOGICAL_NAME": "CEO_DASHBOARD_EMAILHANDLERS_WORKER",
     "EMAIL_WORKER_MODE": "test",
     "GM_REVIEW_SLA_MINUTES": "30",
-    "ACCESS_TEAM_DOMAIN": "",
-    "ACCESS_AUD": "",
+    "ACCESS_TEAM_DOMAIN": "imtheceomcp.cloudflareaccess.com",
+    "ACCESS_AUD": "5cf59c351c160b2eea467e42c96d32ce9e036404ffb63cab69b23881f3ac0c9f",
     "EMAIL_PUBLIC_BASE_URL": "https://ceo-dashboard-emailhandlers-worker.jelvan-business-operava.workers.dev",
     "EMAIL_ASSET_BASE_URL": "https://media.operavaglobal.com",
     "OPS_ALERT_FROM": "executive@operavaglobal.com"
@@ -89,30 +89,12 @@
       "store_id": "d788b8e2a7124ed4983520b7cf9c8357",
       "secret_name": "SES_SMTP_PASSWORD"
     },
+
+
     {
-      "binding": "EMAIL_REVIEWER_MAP",
+      "binding": "ADMIN_EMAIL",
       "store_id": "d788b8e2a7124ed4983520b7cf9c8357",
-      "secret_name": "EMAIL_REVIEWER_MAP"
-    },
-    {
-      "binding": "TURSO_DATABASE_URL",
-      "store_id": "d788b8e2a7124ed4983520b7cf9c8357",
-      "secret_name": "TURSO_DATABASE_URL"
-    },
-    {
-      "binding": "TURSO_AUTH_TOKEN",
-      "store_id": "d788b8e2a7124ed4983520b7cf9c8357",
-      "secret_name": "TURSO_AUTH_TOKEN"
-    },
-    {
-      "binding": "EMAIL_HASH_PEPPER",
-      "store_id": "d788b8e2a7124ed4983520b7cf9c8357",
-      "secret_name": "EMAIL_HASH_PEPPER"
-    },
-    {
-      "binding": "EMAIL_CONTACT_ENCRYPTION_KEY",
-      "store_id": "d788b8e2a7124ed4983520b7cf9c8357",
-      "secret_name": "EMAIL_CONTACT_ENCRYPTION_KEY"
+      "secret_name": "ADMIN_EMAIL"
     },
     {
       "binding": "MCP_TOKEN",
