@@ -374,6 +374,8 @@ function requiredApprovalTypes(category) {
   const extra = {
     employment_verification: ["hr", "compliance"],
     application_status: ["hr"],
+    recruitment: ["hr"],
+    marketing: ["marketing"],
     compliance: ["compliance"],
     finance: ["finance"],
     partnership: ["sales"],
@@ -486,14 +488,14 @@ async function reviewApi(request,env,url) {
   const path = url.pathname;
   const isQueue = path === "/api/review-queue";
   const caseMatch = path.match(/^\/api\/cases\/([a-f0-9-]+)(?:\/(approve|gm-unavailable|ai-evaluate|draft|verify-contact))?$/i);
-  const allowed = isQueue ? ["gm","ceo","hr","compliance","finance","sales","support"] : ["gm","ceo","hr","compliance","finance","sales","support"];
+  const allowed = ["gm","ceo","hr","compliance","finance","sales","support","marketing"];
   const auth = await requireReviewer(request,env,allowed);
   if (!auth.ok) return Response.json({error:auth.error},{status:auth.status});
   const actor = auth.identity.email;
   const roles = auth.roles;
   if (request.method === "GET" && isQueue) {
     const statuses = url.searchParams.get("status") === "all" ? "1=1" : "status IN ('awaiting_gm_approval','awaiting_ceo_approval','awaiting_mcp_connection','awaiting_ai_review')";
-    const roleDepartment = {hr:"hr",compliance:"compliance",finance:"finance",sales:"sales",support:"support"};
+    const roleDepartment = {hr:"hr",compliance:"compliance",finance:"finance",sales:"sales",support:"support",marketing:"marketing"};
     const visible = roles.includes("gm") || roles.includes("ceo") ? "1=1" : roles.filter(role=>roleDepartment[role]).map(role=>"%"+JSON.stringify(roleDepartment[role])+"%").map(pattern=>"departments_json LIKE '"+pattern+"'").join(" OR ") || "0=1";
     const rows = await env.EMAIL_DB.prepare("SELECT id,sender,recipient,subject,received_at,category,departments_json,priority,status,ai_status,ai_risk,ai_summary,ai_next_step,response_due_at,escalation_reason FROM email_cases WHERE ("+statuses+") AND ("+visible+") ORDER BY CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,received_at LIMIT 100").all();
     return Response.json({cases:rows.results||[],count:(rows.results||[]).length});
@@ -579,7 +581,7 @@ async function reviewApi(request,env,url) {
   if (action === "approve") {
     const type = String(payload.approvalType||"gm").toLowerCase();
     const decision = String(payload.decision||"approved").toLowerCase();
-    const permitted = {gm:"gm",ceo:"ceo",hr:"hr",compliance:"compliance",finance:"finance",sales:"sales",support:"support"};
+    const permitted = {gm:"gm",ceo:"ceo",hr:"hr",compliance:"compliance",finance:"finance",sales:"sales",support:"support",marketing:"marketing"};
     if (!permitted[type] || !["approved","rejected","needs_changes"].includes(decision)) return Response.json({error:"Invalid approval type or decision."},{status:400});
     if (!roles.includes(type)) return Response.json({error:"Reviewer role does not match approval type."},{status:403});
     if (type==="ceo" && row.status!=="awaiting_ceo_approval") return Response.json({error:"CEO approval is only available for escalated cases."},{status:409});
