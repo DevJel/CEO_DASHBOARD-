@@ -638,14 +638,15 @@ async function reviewApi(request,env,url) {
       if (row.category==="employment_verification") {
         const evidenceRows = await env.EMAIL_DB.prepare("SELECT evidence_type,verification_status FROM email_verification_evidence WHERE case_id=?").bind(caseId).all();
         const evidence = evidenceRows.results||[];
-        const valid = type => evidence.some(item=>item.evidence_type===type && ["verified","not_applicable"].includes(item.verification_status));
-        const consentOrLegal = evidence.some(item=>["employee_consent","legal_basis"].includes(item.evidence_type) && item.verification_status==="verified");
+        const verified = type => evidence.some(item=>item.evidence_type===type && item.verification_status==="verified");
+        const documentChecked = type => evidence.some(item=>item.evidence_type===type && ["verified","not_applicable"].includes(item.verification_status));
+        const consentOrLegal = verified("employee_consent") || verified("legal_basis");
         const missing = [];
-        if(!valid("requester_authority")) missing.push("requester_authority");
-        if(!valid("purpose")) missing.push("verified_purpose");
+        if(!verified("requester_authority")) missing.push("requester_authority");
+        if(!verified("purpose")) missing.push("verified_purpose");
         if(!consentOrLegal) missing.push("employee_consent_or_legal_basis");
-        if(!valid("document_authenticity")) missing.push("document_authenticity_or_not_applicable");
-        if(!valid("document_integrity")) missing.push("document_integrity_or_not_applicable");
+        if(!documentChecked("document_authenticity")) missing.push("document_authenticity_or_not_applicable");
+        if(!documentChecked("document_integrity")) missing.push("document_integrity_or_not_applicable");
         if(missing.length) return Response.json({error:"Employment verification cannot be released until all mandatory verification evidence is recorded.",missingEvidence:missing},{status:409});
       }
       const due = row.response_due_at ? new Date(row.response_due_at).getTime() : Date.now();
