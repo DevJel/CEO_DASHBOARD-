@@ -36,8 +36,10 @@ workers/CEO_DASHBOARD_EMAILHANDLERS_WORKER/
 │   ├── ai-review.js         # Redacted AI evaluation; no tools or actions
 │   └── reviewer-auth.js     # Cloudflare Access JWT and role validation
 ├── migrations/
+│   ├── 0001_initial.sql
 │   ├── 0002_ai_gm_ceo_review.sql
-│   └── 0003_verified_contact_reuse.sql
+│   ├── 0003_verified_contact_reuse.sql
+│   └── 0004_employment_verification_evidence.sql
 ├── docs/
 │   ├── PROCESS-FLOW.md      # Mermaid architecture and department workflow
 │   ├── API.md               # API and reviewer permissions
@@ -56,6 +58,6 @@ workers/CEO_DASHBOARD_EMAILHANDLERS_WORKER/
 
 ## Important release gates
 
-The test Worker is deployed and its D1/R2/Queue/AI/SES bindings are configured. Human review is fail-closed until the Access team domain/audience and GM/CEO role directory are configured. Employment verification also requires reference-based evidence for requester authority, purpose, consent or legal basis, and document authenticity/integrity. OTP forwarding remains disabled until the approved restricted mailbox is supplied. CEO_MCP department context remains held until the same high-entropy service token is configured in both Cloudflare accounts. Do not send OTPs to the test address before its forwarding mailbox is active.
+The test Worker is deployed with D1/R2/Queue/AI and existing Operava SES SMTP bindings. The queue consumer and five-minute GM escalation schedule are configured. Human review is fail-closed until the Access team domain/audience and GM/CEO role directory are configured. The role directory is currently empty. A separate HMAC pepper secret is also required before production use. Employment verification also requires reference-based evidence for requester authority, purpose, consent or legal basis, and document authenticity/integrity. OTP forwarding remains disabled until the approved restricted mailbox is supplied. CEO_MCP department context remains held until the same high-entropy service token is configured in both Cloudflare accounts; the MCP integration endpoint source is documented in the separate MCP repository, but its live deployment is not yet verified in this session. Do not send OTPs to the test address before its forwarding mailbox is active.
 
 The current Worker has no authority to send a reply until a valid GM/CEO decision and any category-specific approvals are recorded. No AI-only decision or send is permitted.
