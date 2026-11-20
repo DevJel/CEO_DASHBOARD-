@@ -1,65 +1,100 @@
 # Deployment and operations runbook
 
-## Worker identity and resources
+## Worker and resources
 
-- Logical service: `CEO_DASHBOARD_EMAILHANDLERS_WORKER`
-- Cloudflare Worker slug: `ceo-dashboard-emailhandlers-worker`
+- Logical Worker: CEO_DASHBOARD_EMAILHANDLERS_WORKER
+- Cloudflare slug: ceo-dashboard-emailhandlers-worker
 - Account: Jelvan - Business - Operava
-- Test recipient: `hello@testing.operavaglobal.com`
-- D1: `ceo-dashboard-email-handlers-test`
-- R2: `ceo-dashboard-email-handlers-test`
-- Queue: `ceo-dashboard-email-delay-test`
-- Dead-letter queue: `ceo-dashboard-email-delay-test-dlq`
-- CEO_MCP: separate restricted department-context integration
+- Test recipient: hello@testing.operavaglobal.com
+- Database: Turso ceo-dashboard-emailhandlers, primary region aws-ap-southeast-2
+- R2: ceo-dashboard-email-handlers-test and ceo-dashboard-email-documents-test
+- Queue: ceo-dashboard-email-delay-test
+- Dead-letter queue: ceo-dashboard-email-delay-test-dlq
+- Department context: separate CEO_MCP Worker endpoint
 
-## Deploy from the repository
+The exact test recipient Email Routing rule points to this Worker. Three MX records exist for testing.operavaglobal.com. The existing root-domain catch-all is unchanged.
 
-```bash
-npm install
-npx wrangler deploy --dry-run --config workers/CEO_DASHBOARD_EMAILHANDLERS_WORKER/wrangler.jsonc
-npx wrangler deploy --config workers/CEO_DASHBOARD_EMAILHANDLERS_WORKER/wrangler.jsonc
-```
+## Deploy commands
 
-Apply migrations in order to the isolated test database. Migration 0001 is the baseline schema, 0002 adds AI/approval/escalation records, 0003 adds time-limited verified-contact reuse, and 0004 adds append-only employment-verification evidence. The live test D1 has received migrations 0002, 0003 and 0004.
+From repository root:
 
-## Required bindings
+    npm install --no-audit --no-fund
+    npm run typecheck
+    npm test
+    npx wrangler deploy --dry-run --outdir=dist-email --config workers/CEO_DASHBOARD_EMAILHANDLERS_WORKER/wrangler.jsonc
+    npx wrangler deploy --config workers/CEO_DASHBOARD_EMAILHANDLERS_WORKER/wrangler.jsonc
 
-| Binding | Type | Current state |
+Do not deploy until all required secrets and Access/reviewer configuration are valid. Placeholder secrets intentionally fail readiness.
+
+## Secrets Store bindings
+
+All values are resolved server-side. Never print or copy values into source, logs, docs, APIs or chat.
+
+| Binding | Secret | Status |
 |---|---|---|
-| EMAIL_DB | D1 | Bound |
-| EMAIL_RAW | R2 | Bound |
-| EMAIL_QUEUE | Queue producer | Bound |
-| AI | Workers AI | Bound |
-| SES_SMTP_HOST / PORT / REGION / USERNAME / PASSWORD | Secrets Store | Bound to existing Operava values |
-| MCP_TOKEN | Secrets Store | Not yet populated/bound; restricted cross-account token required |
-| EMAIL_REVIEWER_MAP | Secrets Store | Bound, currently empty/fail-closed |
-| EMAIL_HASH_PEPPER | Secrets Store | Not configured; HMAC pseudonyms fall back to unkeyed SHA-256 in test only |
-| OTP_FORWARD_TO | Secrets Store | Destination not yet provided/configured |
-| ACCESS_TEAM_DOMAIN / ACCESS_AUD | Worker vars | Must match the approved CEO Dashboard Access app |
+| SES_SMTP_HOST / PORT / REGION | Existing Operava SMTP settings | Bound in config |
+| SES_SMTP_USERNAME | Existing Operava SMTP username | Bound in config |
+| SES_SMTP_PASSWORD | Existing Operava SMTP password | Bound in config |
+| TURSO_DATABASE_URL | Dedicated Turso endpoint | Secret created |
+| TURSO_AUTH_TOKEN | Database-scoped Turso token | Placeholder; must be replaced |
+| EMAIL_HASH_PEPPER | HMAC-SHA256 pepper | Secret created |
+| EMAIL_CONTACT_ENCRYPTION_KEY | AES-256-GCM key | Secret created |
+| MCP_TOKEN | Restricted CEO_MCP service credential | Placeholder; must be replaced |
+| OTP_FORWARD_TO | Restricted OTP mailbox | Placeholder; destination must be supplied |
+| EMAIL_REVIEWER_MAP | Verified reviewer email-to-role map | Must be populated |
+| ACCESS_TEAM_DOMAIN / ACCESS_AUD | Cloudflare Access issuer and audience | Must be configured |
 
-## Test steps
+SES credentials are the same existing Operava SMTP username, server, port, region and password. Department From identities are separate sender addresses; no credentials are duplicated or embedded in code.
 
-1. Confirm `/healthz` reports the logical Worker identity and AI binding state.
-2. Confirm `/readyz` reports database, queue, SES binding, AI, MCP, reviewer and OTP configuration without exposing values.
-3. Send a harmless message to `hello@testing.operavaglobal.com`.
-4. Confirm one case is created and an independent 8–18 minute delay is assigned.
-5. Confirm department context is retrieved from CEO_MCP before AI evaluation.
-6. Confirm the AI evaluation contains redacted content, a risk summary and a draft, and cannot send or approve.
-7. Confirm the case waits for GM approval.
-8. Mark GM unavailable and confirm CEO escalation.
-9. Approve the exact draft using required department approvals and verify delivery only after the minimum delay.
-10. Confirm a duplicate provider Message-ID does not create a second case or send.
-11. Test OTP only after the restricted forwarding destination is configured; verify it bypasses D1, R2, AI and MCP.
-12. Test unsubscribe and irrelevant marketing messages; confirm only sender hash suppression is retained and message content is discarded.
+## Database migrations
+
+Apply in order to the dedicated Turso database:
+1. 0001_initial.sql — core cases, assignments, events and delivery.
+2. 0002_ai_gm_ceo_review.sql — AI evaluations, approvals and escalation.
+3. 0003_verified_contact_reuse.sql — time-limited verified sender reuse.
+4. 0004_employment_verification_evidence.sql — evidence references and outcomes.
+5. 0005_turso_memory_personas_campaigns_documents.sql — seven-day memory, personas, templates, campaigns and PDF records.
+6. 0006_encrypted_contacts_campaign_recipients.sql — encrypted contacts and campaign recipient ledger.
+7. 0007_thread_replies_and_unsubscribe.sql — reply threading and unsubscribe support.
+
+The database and migration tables are already present in Turso. CI includes Turso adapter tests.
+
+## Smoke test checklist
+
+1. GET /healthz and verify the logical Worker identity.
+2. GET /readyz and require HTTP 200 with databaseProvider=turso.
+3. Send a harmless test email to hello@testing.operavaglobal.com.
+4. Confirm one idempotent case and a unique 8–18 minute delay.
+5. Confirm CEO_MCP department context is retrieved before AI.
+6. Confirm AI content is redacted and AI has no approval/send authority.
+7. Confirm GM review first, category-required department approvals and CEO escalation.
+8. Confirm editing a draft invalidates previous approvals.
+9. Confirm SMTP preserves In-Reply-To and References; ambiguous send outcomes go to manual reconciliation.
+10. Confirm exact-thread memory, separate related inquiry context and seven-day expiry.
+11. Confirm verified sender identity reuse expires no later than 90 days.
+12. Test OTP only after the restricted mailbox is configured; verify bypass of Turso, R2, AI, MCP, queue and normal logs.
+13. Test unsubscribe and irrelevant marketing; retain suppression only, not message content.
+14. Test unsigned PDF reference, download, verification, expiry and revocation.
+
+## Current verified infrastructure
+
+- Dedicated Turso database exists in Sydney and email schema migrations are applied.
+- Department persona seed records exist.
+- Exact test Email Routing rule is enabled and points to this Worker.
+- MX records for testing.operavaglobal.com exist.
+- Existing root-domain catch-all is unchanged.
+- Latest source CI tests and Wrangler dry-run pass after the route-regex correction.
+- The deployed Worker has not yet been updated from its earlier D1 configuration.
 
 ## Release blockers
 
-Do not enable production aliases until:
-- The restricted CEO_MCP token is created in both Cloudflare account Secret Stores and bound to both Workers.
-- GM and CEO Access identities are configured in the reviewer role map.
-- The CEO Dashboard Access team domain and audience are configured in this Worker.
-- The OTP forwarding mailbox is confirmed and tested.
-- The CEO Dashboard Email Review proxy, navigation, AI Playground form and review UI are committed in the repository. The CEO Dashboard Cloudflare account is not available in the current deployment connection, so that Worker still requires its own deployment. Access policies must allow the intended GM/CEO reviewers.
-- Malware scanning, retention/deletion, bounce/complaint handling and end-to-end delivery tests are completed.
+- Replace the placeholder Turso auth token with a database-scoped token.
+- Replace the placeholder CEO_MCP token with the restricted email-handler credential.
+- Supply and test the restricted OTP destination.
+- Populate Access issuer/audience and GM, CEO and department reviewer role map.
+- Deploy the Turso-backed Worker only after those values are valid.
+- Verify the CEO Dashboard proxy, navigation, AI Playground and reviewer UI.
+- Complete malware scanning, approved retention/deletion and SES bounce/complaint processing.
+- Verify actual SES delivery for all department From aliases.
 
-The existing root-domain catch-all must remain unchanged. Only the exact test recipient is routed to this Worker.
+Never change the root-domain catch-all as part of the test. Only the exact test recipient is routed to this Worker.
