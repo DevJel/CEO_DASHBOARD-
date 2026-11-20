@@ -12,10 +12,11 @@
 - Cloudflare Access JWT signature, issuer, audience, expiry and identity are verified. Role map is server-side and fail-closed.
 - CEO_MCP returns department context only; no CEO private memory.
 - AI has no tools, write actions, approval authority or sending authority.
-- All replies require GM or escalated CEO approval and category-specific department approvals. Approval is bound to the exact draft SHA-256.
+- Ordinary replies require either GM or Auditor approval, bound to the exact draft SHA-256. Mandatory HR/Compliance/Finance checks remain for sensitive categories; CEO approval remains available for escalated cases.
 - Employment verification requires requester authority, purpose, consent or legal basis, document authenticity and integrity. Only employee name, start date and employment status may be disclosed. Salary, compensation, benefits, banking, personal address/contact, performance, disciplinary, medical and investigation data are prohibited.
 - SES uses the existing Operava SMTP host, port, region, username and password from Secrets Store. No credential appears in source or output.
-- Each reply has its own random 8–18 minute minimum delay. Delivery is idempotent; ambiguous SMTP outcomes require manual reconciliation.
+- A branded acknowledgement is sent immediately after case persistence and queue submission, using an idempotency key and the same approved HTML shell. Acknowledgement SMTP outcomes that are ambiguous are held for manual reconciliation rather than resent.
+- Substantive replies are gated until at least five minutes after intake and at least four minutes after approval. Delivery is idempotent; ambiguous SMTP outcomes require manual reconciliation.
 - Thread replies preserve In-Reply-To and References.
 - Generated documents are unsigned PDFs with a reference number, content hash and verification URL. No fabricated signature or certification.
 - Configure approved retention/deletion and legal holds before production. Malware scanning and bounce/complaint handling remain release gates.
