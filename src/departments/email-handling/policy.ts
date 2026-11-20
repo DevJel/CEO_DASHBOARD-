@@ -100,3 +100,22 @@ export const STANDARD_SIGNATURE = (employeeName: string, department: string, ali
 
 export const CONFIDENTIALITY_FOOTER =
   "This email and any attachments may contain confidential and privileged information intended solely for the named recipient. Unauthorized use, disclosure, copying, or distribution is prohibited. If you have received this communication in error, please notify the sender immediately and delete the message. © Operava Global. All Rights Reserved.";
+
+export const COMMUNICATION_TEMPLATES = {
+  acknowledgement: {
+    subject: "Thank you for contacting Operava Global",
+    body: "Thank you for reaching out. We have reviewed your request and are coordinating with the appropriate department. We will keep you informed throughout the process."
+  },
+  salesEnquiry: {
+    subject: "Thank you for your interest in Operava Global",
+    body: "Thank you for contacting Operava Global and for sharing your requirements. Our Business Development team will review the information and coordinate with the appropriate service specialists so we can provide a relevant and accurate response. If further details are needed, we will contact you directly."
+  },
+  employmentVerificationApproved: {
+    subject: "Employment Verification Response",
+    body: "Dear [Recipient Name],\n\nThank you for contacting Operava Global.\n\nFollowing verification of the authorization provided and completion of our validation process, we confirm the following employment information:\n\nEmployee Name: [Employee Name]\nEmployment Start Date: [Employment Start Date]\nEmployment Status: [Active Employee / Former Employee]\n\nIn accordance with our privacy and data protection obligations, no further employment information can be disclosed.\n\nShould you require further assistance, please contact our Human Resources Department.\n\nKind regards,\nMiles Villanueva\nHuman Resources Department\nOperava Global\nhr@operavaglobal.com\nwww.operavaglobal.com"
+  },
+  employmentVerificationConsentRequired: {
+    subject: "Authorization Required for Employment Verification",
+    body: "Dear [Recipient Name],\n\nThank you for your inquiry.\n\nAt this time, we are unable to process the employment verification request because the required authorization could not be validated.\n\nTo protect employee privacy and comply with our data protection responsibilities, valid consent must be provided before any employment information can be disclosed.\n\nOnce the necessary authorization has been received and verified, we will be pleased to review the request.\n\nKind regards,\nMiles Villanueva\nHuman Resources Department\nOperava Global\nhr@operavaglobal.com\nwww.operavaglobal.com"
+  }
+} as const;
