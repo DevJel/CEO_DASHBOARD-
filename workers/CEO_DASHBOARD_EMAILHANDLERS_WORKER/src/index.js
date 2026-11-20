@@ -678,8 +678,8 @@ async function sendApprovedCase(caseId,env,message) {
   const row = await emailDb(env).prepare("SELECT * FROM email_cases WHERE id = ?").bind(caseId).first();
   if (!row || row.status !== "approved_pending_send") { message.ack(); return; }
   const configuredDueAt = row.response_due_at ? new Date(row.response_due_at).getTime() : 0;
-  const policyDueAt = new Date(replyDueAt(row.received_at,row.updated_at)).getTime();
-  const dueAt = Math.max(configuredDueAt,policyDueAt);
+  const minimumDueAt = new Date(minimumReplyDueAt(row.received_at)).getTime();
+  const dueAt = Math.max(configuredDueAt,minimumDueAt);
   const remaining = Math.ceil((dueAt-Date.now())/1000);
   if (remaining > 0) { message.retry({delaySeconds:Math.min(remaining,900)}); return; }
   const currentHash = await sha256Hex(row.response_draft || "");
@@ -1126,6 +1126,23 @@ async function requeueStalledEvaluations(env) {
   }
 }
 
+async function requeueStalledApprovedSends(env) {
+  const cutoff = new Date(Date.now()-5*60*1000).toISOString();
+  const stale = await emailDb(env).prepare("SELECT c.id,c.updated_at FROM email_cases c WHERE c.status='approved_pending_send' AND c.updated_at<? AND NOT EXISTS (SELECT 1 FROM email_delivery_attempts d WHERE d.idempotency_key='case:'||c.id) AND NOT EXISTS (SELECT 1 FROM email_case_events e WHERE e.case_id=c.id AND e.event_type='email.approved_send_requeued' AND e.event_at>?) ORDER BY c.updated_at LIMIT 50").bind(cutoff,cutoff).all();
+  for (const row of stale.results||[]) {
+    const at = new Date().toISOString();
+    const claim = await emailDb(env).prepare("UPDATE email_cases SET updated_at=? WHERE id=? AND status='approved_pending_send' AND updated_at=?").bind(at,row.id,row.updated_at).run();
+    if (Number(claim?.meta?.changes||0)!==1) continue;
+    try {
+      await env.EMAIL_QUEUE.send({caseId:row.id,stage:"send"});
+      await audit(env,row.id,"email.approved_send_requeued",{reason:"stalled_send_queue_recovery"});
+    } catch {
+      await emailDb(env).prepare("UPDATE email_cases SET last_error_code='send_requeue_failed' WHERE id=? AND status='approved_pending_send'").bind(row.id).run().catch(()=>{});
+      await notifyOps(env,"send-requeue","queue_enqueue_failed",row.id);
+    }
+  }
+}
+
 async function escalateStaleReviews(env) {
   const slaMinutes = Math.max(5,Math.min(120,Number(env.GM_REVIEW_SLA_MINUTES)||30));
   const cutoff = new Date(Date.now()-slaMinutes*60000).toISOString();
@@ -1203,9 +1220,10 @@ export default {
       const results=await Promise.allSettled([
         escalateStaleReviews(env),
         requeueStalledEvaluations(env),
+        requeueStalledApprovedSends(env),
         emailDb(env).prepare("DELETE FROM email_thread_memory WHERE expires_at<=?").bind(new Date().toISOString()).run()
       ]);
-      for(let i=0;i<results.length;i++) if(results[i].status==="rejected") await notifyOps(env,["escalation","evaluation_requeue","memory_cleanup"][i],"scheduled_task_failed");
+      for(let i=0;i<results.length;i++) if(results[i].status==="rejected") await notifyOps(env,["escalation","evaluation_requeue","send_requeue","memory_cleanup"][i],"scheduled_task_failed");
     })());
   }
 };
