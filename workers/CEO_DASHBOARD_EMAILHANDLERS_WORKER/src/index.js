@@ -20,7 +20,7 @@ const DEPARTMENT_SENDERS = {
   service_enquiry: "cs@operavaglobal.com",
   customer_service: "cs@operavaglobal.com",
   technical_support: "cs@operavaglobal.com",
-  finance: "cs@operavaglobal.com",
+  finance: "finance@operavaglobal.com",
   general: "cs@operavaglobal.com",
   vip: "client.vip@operavaglobal.com"
 };
@@ -37,6 +37,20 @@ const TEAM = {
   finance: "Finance",
   general: "Customer Solutions",
   vip: "VIP Client Services"
+};
+const PERSONAS = {
+  recruitment:{nickname:"Joan",title:"Recruitment Assistant",alias:"talents@operavaglobal.com"},
+  application_status:{nickname:"Joan",title:"Recruitment Assistant",alias:"talents@operavaglobal.com"},
+  employment_verification:{nickname:"Nicka",title:"Human Resource Specialist",alias:"hr@operavaglobal.com"},
+  compliance:{nickname:"Marlon",title:"Compliance Officer",alias:"compliance@operavaglobal.com"},
+  partnership:{nickname:"Kai",title:"Partnerships Coordinator",alias:"partnerships@operavaglobal.com"},
+  service_offering:{nickname:"Kai",title:"Partnerships Coordinator",alias:"partnerships@operavaglobal.com"},
+  service_enquiry:{nickname:"Lyn",title:"Customer Service Representative",alias:"cs@operavaglobal.com"},
+  customer_service:{nickname:"Lyn",title:"Customer Service Representative",alias:"cs@operavaglobal.com"},
+  technical_support:{nickname:"Theo",title:"Technical Support Specialist",alias:"cs@operavaglobal.com"},
+  finance:{nickname:"Rian",title:"Finance Specialist",alias:"finance@operavaglobal.com"},
+  general:{nickname:"Lyn",title:"Customer Service Representative",alias:"cs@operavaglobal.com"},
+  vip:{nickname:"Andy",title:"Client Executive Support",alias:"client.vip@operavaglobal.com"}
 };
 const RESPONSES = {
   recruitment: [
@@ -177,6 +191,70 @@ function categoryFor(to, subject, body, headers) {
   if (/\b(newsletter|promotion|special offer|campaign|marketing services|advertising|sponsorship)\b/i.test(text)) return { category: "marketing", disposition: "QUEUE_DEPARTMENT_REVIEW", departments: ["marketing", "sales"], priority: "low", human: false };
   return { category: "general", disposition: "QUEUE_DEPARTMENT_REVIEW", departments: ["support", "operations"], priority: "low", human: false };
 }
+function base64Bytes(bytes) { let binary=""; for(const byte of bytes) binary+=String.fromCharCode(byte); return btoa(binary); }
+function fromBase64(value) { const binary=atob(value); return Uint8Array.from(binary,char=>char.charCodeAt(0)); }
+async function encryptContactAddress(env,email) {
+  const secret=await env.EMAIL_CONTACT_ENCRYPTION_KEY.get();
+  const keyBytes=fromBase64(secret);
+  if(keyBytes.byteLength!==32) throw new Error("Contact encryption key must be 256 bits.");
+  const key=await crypto.subtle.importKey("raw",keyBytes,{name:"AES-GCM"},false,["encrypt"]);
+  const nonce=crypto.getRandomValues(new Uint8Array(12));
+  const ciphertext=await crypto.subtle.encrypt({name:"AES-GCM",iv:nonce},key,encoder.encode(email.toLowerCase().trim()));
+  return {ciphertext:base64Bytes(new Uint8Array(ciphertext)),nonce:base64Bytes(nonce),keyVersion:"v1"};
+}
+function displayNameFromHeader(value) {
+  const match=String(value||"").match(/^\\s*"?([^"<]+?)"?\\s*<[^>]+>/);
+  return clean(match?.[1]||"").slice(0,120);
+}
+function rootThreadKey(headers,providerId) {
+  const references=String(headers.references||"").match(/<[^>]+>/g);
+  if(references?.length) return references[0].slice(0,250);
+  const reply=String(headers["in-reply-to"]||"").match(/<[^>]+>/);
+  return reply?reply[0].slice(0,250):String(providerId).slice(0,250);
+}
+function memoryTerms(value) {
+  return [...new Set(String(value||"").toLowerCase().replace(/[^a-z0-9 ]/g," ").split(/\\s+/).filter(word=>word.length>3 && !["this","that","with","from","your","have","will","about","please","thank","hello","operava"].includes(word)))].slice(0,24);
+}
+function memoryText(value) {
+  return String(value||"").replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/gi,"[EMAIL]").replace(/\\+?\\d[\\d ()-]{7,}\\d/g,"[PHONE]").replace(/\\b(?:otp|one[- ]time code|password|passcode|token|secret)\\s*[:=]?\\s*\\S+/gi,"[REDACTED]").replace(/\\b\\d{4,8}\\b/g,"[CODE]").replace(/[\\r\\n]+/g," ").slice(0,1000);
+}
+function contactTypeFor(category) {
+  if(["recruitment","application_status"].includes(category)) return "career";
+  if(["service_enquiry","service_offering","technical_support","customer_service"].includes(category)) return "services";
+  if(category==="partnership") return "partnership";
+  if(category==="vip") return "client";
+  return "unknown";
+}
+async function upsertContactProfile(env,senderHash,senderEmail,displayName,category,at) {
+  const type=contactTypeFor(category);
+  if(type==="unknown") return;
+  const encrypted=await encryptContactAddress(env,senderEmail);
+  await emailDb(env).prepare("INSERT INTO email_contact_profiles (sender_hash,display_name,contact_type,first_seen_at,last_seen_at,consent_status,updated_at,email_ciphertext,email_nonce,encryption_key_version) VALUES (?,?,?,?,?,'unknown',?,?,?,?) ON CONFLICT(sender_hash) DO UPDATE SET display_name=CASE WHEN excluded.display_name<>'' THEN excluded.display_name ELSE email_contact_profiles.display_name END,contact_type=excluded.contact_type,last_seen_at=excluded.last_seen_at,updated_at=excluded.updated_at,email_ciphertext=excluded.email_ciphertext,email_nonce=excluded.email_nonce,encryption_key_version=excluded.encryption_key_version")
+    .bind(senderHash,displayName||"",type,at,at,at,encrypted.ciphertext,encrypted.nonce,encrypted.keyVersion).run();
+}
+async function loadThreadMemory(env,row,subject,body) {
+  const now=new Date().toISOString();
+  const exact=await emailDb(env).prepare("SELECT category,safe_summary,safe_facts_json,last_seen_at FROM email_thread_memory WHERE sender_hash=? AND thread_key=? AND expires_at>?").bind(row.sender_hash,row.thread_key||row.provider_message_id,now).first();
+  if(exact) return {matched:true,sameThread:true,summary:exact.safe_summary,facts:JSON.parse(exact.safe_facts_json||"[]"),lastSeenAt:exact.last_seen_at};
+  const recent=await emailDb(env).prepare("SELECT subject_terms_json,safe_summary,safe_facts_json,last_seen_at FROM email_thread_memory WHERE sender_hash=? AND category=? AND expires_at>? ORDER BY last_seen_at DESC LIMIT 8").bind(row.sender_hash,row.category,now).all();
+  const terms=memoryTerms(subject+" "+body);
+  for(const item of recent.results||[]) {
+    const previous=JSON.parse(item.subject_terms_json||"[]");
+    const overlap=terms.filter(term=>previous.includes(term)).length/Math.max(1,Math.min(terms.length,previous.length));
+    if(overlap>=0.35) return {matched:true,sameThread:false,relatedInquiry:true,summary:item.safe_summary,facts:JSON.parse(item.safe_facts_json||"[]"),lastSeenAt:item.last_seen_at};
+  }
+  return {matched:false,checked:true,merged:false};
+}
+async function rememberApprovedCase(env,row) {
+  if(!row.sender_hash||!row.thread_key) return;
+  const at=new Date().toISOString(),expiry=new Date(Date.now()+7*24*60*60*1000).toISOString();
+  const summary=memoryText([row.ai_summary,row.ai_next_step].filter(Boolean).join(" Next step: "));
+  const terms=JSON.stringify(memoryTerms(row.subject));
+  const departments=JSON.parse(row.departments_json||"[]");
+  await emailDb(env).prepare("INSERT INTO email_thread_memory (id,sender_hash,thread_key,case_id,category,department,subject_terms_json,safe_summary,safe_facts_json,interaction_count,last_seen_at,expires_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,1,?,?,?,?) ON CONFLICT(sender_hash,thread_key) DO UPDATE SET case_id=excluded.case_id,category=excluded.category,department=excluded.department,subject_terms_json=excluded.subject_terms_json,safe_summary=excluded.safe_summary,safe_facts_json=excluded.safe_facts_json,interaction_count=email_thread_memory.interaction_count+1,last_seen_at=excluded.last_seen_at,expires_at=excluded.expires_at,updated_at=excluded.updated_at")
+    .bind(crypto.randomUUID(),row.sender_hash,row.thread_key,row.id,row.category,departments[0]||"support",terms,summary,"[]",at,expiry,at,at).run();
+  await emailDb(env).prepare("DELETE FROM email_thread_memory WHERE expires_at<=?").bind(at).run();
+}
 function delayMinutes() { return 8 + crypto.getRandomValues(new Uint32Array(1))[0] % 11; }
 async function sha256(value, env) {
   const normalized = encoder.encode(value.toLowerCase().trim());
@@ -212,7 +290,8 @@ function responseText(category, senderName, contexts) {
     : teamNames.length === 1
       ? " Our " + teamNames[0] + " team is reviewing the request and will provide the appropriate next step."
       : "";
-  return options[pick] + departmentNote + "\n\nKind regards,\n" + (TEAM[category] || "Customer Solutions") + "\nOperava Global\n" + (DEPARTMENT_SENDERS[category] || DEPARTMENT_SENDERS.general) + "\nwww.operavaglobal.com\n\nThis email and any attachments may contain confidential and privileged information intended solely for the named recipient. Unauthorized use, disclosure, copying, or distribution is prohibited. If you received this communication in error, please notify the sender and delete the message.\n© Operava Global. All Rights Reserved.";
+  const persona = PERSONAS[category] || PERSONAS.general;
+  return options[pick] + departmentNote + "\n\nKind regards,\n" + persona.nickname + "\n" + persona.title + "\nOperava Global\n" + persona.alias + "\nwww.operavaglobal.com\n\nPlease reply to this email thread if your message concerns the same request or information. If you have a different or unrelated issue, please start a new email so we can open a separate ticket and assist you more effectively.\n\nThis email and any attachments may contain confidential and privileged information intended solely for the named recipient. Unauthorized use, disclosure, copying, or distribution is prohibited. If you received this communication in error, please notify the sender and delete the message.\n© Operava Global. All Rights Reserved.";
 }
 function htmlEscape(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 function base64(s) { return btoa(unescape(encodeURIComponent(s))); }
@@ -363,6 +442,10 @@ async function handleInbound(message, env) {
     }
     await emailDb(env).prepare("INSERT INTO email_cases (id,provider_message_id,sender,recipient,subject,received_at,category,departments_json,priority,disposition,status,raw_object_key,response_due_at,sender_hash,requires_human_review,human_approval_status,created_at,updated_at,identity_check_status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
       .bind(id,providerId,from,to,subject.slice(0,500),receivedAt,decision.category,JSON.stringify(decision.departments),decision.priority,decision.disposition,"queued",rawKey,dueAt,senderHash,1,"pending",receivedAt,receivedAt,identityCheckStatus).run();
+    const threadKey = rootThreadKey(headers,providerId);
+    const senderDisplayName = displayNameFromHeader(headers.from||"");
+    await emailDb(env).prepare("UPDATE email_cases SET thread_key=?,in_reply_to=?,response_delay_minutes=?,sender_display_name=? WHERE id=?").bind(threadKey,headers["in-reply-to"]||null,delay,senderDisplayName,id).run();
+    await upsertContactProfile(env,senderHash,from,senderDisplayName,decision.category,receivedAt);
     await emailDb(env).prepare("UPDATE email_ingress_receipts SET status='persisted',case_id=? WHERE provider_message_id=?").bind(id,providerId).run();
     await audit(env,id,"email.accepted",{category:decision.category,departments:decision.departments,priority:decision.priority,responseDelayMinutes:delay,attachmentDetected:hasAttachment,attachmentContentStored:false,identityCheckStatus});
     for (const department of decision.departments) {
@@ -412,9 +495,11 @@ async function evaluateCase(caseId, env) {
   const raw = rawObject ? await rawObject.text() : "";
   const parsed = parseHeaders(raw);
   const body = bodyText(parsed.body, parsed.headers);
+  const memory = await loadThreadMemory(env,row,row.subject,body);
+  const memoryContext = memory.matched ? [{role:memory.sameThread?"Recent messages in this exact email thread":"Relevant prior inquiry from this sender (separate case; context only)",summary:memory.summary,facts:memory.facts||[]}] : [];
   const fallbackDraft = responseText(row.category,"",mcp.contexts);
   const ai = await evaluateEmail(env,{
-    category:row.category,priority:row.priority,departments,departmentContext:mcp.contexts,
+    category:row.category,priority:row.priority,departments,departmentContext:[...mcp.contexts,...memoryContext],conversationMemory:memory.matched?{sameThread:Boolean(memory.sameThread),relatedInquiry:Boolean(memory.relatedInquiry),summary:memory.summary}:null,
     subject:row.subject,bodyText:body,fallbackDraft,
     forceHumanReview:true
   });
@@ -480,6 +565,7 @@ async function sendApprovedCase(caseId,env,message) {
   await emailDb(env).prepare("UPDATE email_delivery_attempts SET status='sent',provider_message_id=? WHERE id=?").bind(messageId,attemptId).run();
   await emailDb(env).prepare("UPDATE email_cases SET status='responded',updated_at=? WHERE id=?").bind(new Date().toISOString(),caseId).run();
   await audit(env,caseId,"email.response_sent",{provider:"aws-ses-smtp",from,delayPolicy:"minimum-random-8-to-18-minutes-from-intake",approvedDraftHash:currentHash,departmentCount:departments.length});
+  await rememberApprovedCase(env,{...row,id:caseId});
   message.ack();
 }
 async function handleQueued(batch, env) {
