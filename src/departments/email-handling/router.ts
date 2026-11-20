@@ -124,6 +124,14 @@ export function classifyAndRouteEmail(input: EmailRoutingInput): EmailRoutingDec
     };
   }
 
+  if (input.to.trim().toLowerCase() === "client.vip@operavaglobal.com") {
+    return {
+      disposition: "QUEUE_DEPARTMENT_REVIEW", category: "vip",
+      departments: ["sales", "operations", "support"], priority: "high", requiresHumanReview: false,
+      reason: "VIP client correspondence routed to Sales, Operations and Customer Support for coordinated priority handling."
+    };
+  }
+
   if (/\b(job application|apply for (?:a )?job|resume|curriculum vitae|\bcv\b|candidate|applicant|recruitment|vacancy|job opening|interview)\b/i.test(text)) {
     return {
       disposition: "QUEUE_DEPARTMENT_REVIEW", category: "recruitment",
