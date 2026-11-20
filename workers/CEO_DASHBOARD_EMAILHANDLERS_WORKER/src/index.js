@@ -1076,6 +1076,17 @@ async function readiness(env) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (request.method === "GET" && url.pathname.startsWith("/brand/")) {
+      if (!env.ASSETS) return new Response("Brand assets unavailable", { status: 503 });
+      const asset = await env.ASSETS.fetch(request);
+      if (!asset.ok) return asset;
+      const headers = new Headers(asset.headers);
+      // The source files have a .webp filename but their bytes are JPEG; send the correct MIME type.
+      headers.set("content-type", "image/jpeg");
+      headers.set("cache-control", "public, max-age=86400, immutable");
+      headers.set("x-content-type-options", "nosniff");
+      return new Response(asset.body, { status: asset.status, headers });
+    }
     if (request.method === "GET" && /^\/verify\/[A-Za-z0-9_-]{20,80}$/.test(url.pathname)) {
       try {
         const token=url.pathname.split("/").pop();
