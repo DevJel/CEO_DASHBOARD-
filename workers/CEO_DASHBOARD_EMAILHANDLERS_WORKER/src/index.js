@@ -296,7 +296,7 @@ function responseText(category, senderName, contexts) {
 }
 function htmlEscape(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 function base64(s) { return btoa(unescape(encodeURIComponent(s))); }
-async function smtpSend(env, to, from, subject, text) {
+async function smtpSend(env, to, from, subject, text, options = {}) {
   const [host, portRaw, region, username, password] = await Promise.all([
     env.SES_SMTP_HOST.get(), env.SES_SMTP_PORT.get(), env.SES_SMTP_REGION.get(),
     env.SES_SMTP_USERNAME.get(), env.SES_SMTP_PASSWORD.get()
@@ -350,6 +350,9 @@ async function smtpSend(env, to, from, subject, text) {
       "Subject: =?UTF-8?B?" + base64(subject.replace(/[\r\n]/g, " ").slice(0, 180)) + "?=",
       "Date: " + new Date().toUTCString(),
       "Message-ID: " + messageId,
+      ...(options.inReplyTo ? ["In-Reply-To: "+clean(options.inReplyTo)] : []),
+      ...(options.references ? ["References: "+clean(options.references)] : []),
+      ...(options.listUnsubscribe ? ["List-Unsubscribe: <"+clean(options.listUnsubscribe)+">","List-Unsubscribe-Post: List-Unsubscribe=One-Click"] : []),
       "MIME-Version: 1.0",
       "Content-Type: multipart/alternative; boundary=\"operava-" + messageId.slice(1, 20) + "\"",
       "",
@@ -444,9 +447,14 @@ async function handleInbound(message, env) {
     }
     await emailDb(env).prepare("INSERT INTO email_cases (id,provider_message_id,sender,recipient,subject,received_at,category,departments_json,priority,disposition,status,raw_object_key,response_due_at,sender_hash,requires_human_review,human_approval_status,created_at,updated_at,identity_check_status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
       .bind(id,providerId,from,to,subject.slice(0,500),receivedAt,decision.category,JSON.stringify(decision.departments),decision.priority,decision.disposition,"queued",rawKey,dueAt,senderHash,1,"pending",receivedAt,receivedAt,identityCheckStatus).run();
-    const threadKey = rootThreadKey(headers,providerId);
+    let threadKey = rootThreadKey(headers,providerId);
+    const inReplyTo = headers["in-reply-to"] || null;
+    if (inReplyTo && !headers.references) {
+      const prior = await emailDb(env).prepare("SELECT thread_key FROM email_cases WHERE response_message_id=? OR provider_message_id=? ORDER BY received_at DESC LIMIT 1").bind(inReplyTo,inReplyTo).first();
+      if (prior?.thread_key) threadKey = prior.thread_key;
+    }
     const senderDisplayName = displayNameFromHeader(headers.from||"");
-    await emailDb(env).prepare("UPDATE email_cases SET thread_key=?,in_reply_to=?,response_delay_minutes=?,sender_display_name=? WHERE id=?").bind(threadKey,headers["in-reply-to"]||null,delay,senderDisplayName,id).run();
+    await emailDb(env).prepare("UPDATE email_cases SET thread_key=?,in_reply_to=?,response_delay_minutes=?,sender_display_name=? WHERE id=?").bind(threadKey,inReplyTo,delay,senderDisplayName,id).run();
     await upsertContactProfile(env,senderHash,from,senderDisplayName,decision.category,receivedAt);
     await emailDb(env).prepare("UPDATE email_ingress_receipts SET status='persisted',case_id=? WHERE provider_message_id=?").bind(id,providerId).run();
     await audit(env,id,"email.accepted",{category:decision.category,departments:decision.departments,priority:decision.priority,responseDelayMinutes:delay,attachmentDetected:hasAttachment,attachmentContentStored:false,identityCheckStatus});
@@ -556,7 +564,7 @@ async function sendApprovedCase(caseId,env,message) {
     .bind(attemptId,caseId,"case:"+caseId,"aws-ses-smtp","attempting",at).run();
   let messageId;
   try {
-    messageId = await smtpSend(env,row.sender,from,row.response_subject||("Re: "+row.subject),row.response_draft);
+    messageId = await smtpSend(env,row.sender,from,row.response_subject||("Re: "+row.subject),row.response_draft,{inReplyTo:row.in_reply_to||row.provider_message_id,references:row.thread_key||row.provider_message_id});
   } catch (error) {
     const failedAt = new Date().toISOString();
     await emailDb(env).prepare("UPDATE email_delivery_attempts SET status='outcome_unknown',error_code='smtp_outcome_unknown' WHERE id=?").bind(attemptId).run();
@@ -565,7 +573,7 @@ async function sendApprovedCase(caseId,env,message) {
     message.ack(); return;
   }
   await emailDb(env).prepare("UPDATE email_delivery_attempts SET status='sent',provider_message_id=? WHERE id=?").bind(messageId,attemptId).run();
-  await emailDb(env).prepare("UPDATE email_cases SET status='responded',updated_at=? WHERE id=?").bind(new Date().toISOString(),caseId).run();
+  await emailDb(env).prepare("UPDATE email_cases SET status='responded',response_message_id=?,updated_at=? WHERE id=?").bind(messageId,new Date().toISOString(),caseId).run();
   await audit(env,caseId,"email.response_sent",{provider:"aws-ses-smtp",from,delayPolicy:"minimum-random-8-to-18-minutes-from-intake",approvedDraftHash:currentHash,departmentCount:departments.length});
   await rememberApprovedCase(env,{...row,id:caseId});
   message.ack();
