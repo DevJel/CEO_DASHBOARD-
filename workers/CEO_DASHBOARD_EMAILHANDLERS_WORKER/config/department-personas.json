@@ -1,0 +1,15 @@
+{
+  "identity_note": "These are virtual service personas used for consistent customer-facing routing. They are not legal signatories and must never be represented as a named human employee.",
+  "personas": [
+    {"id":"hr-nicka","department":"hr","role_title":"Human Resource Specialist","nickname":"Nicka","sender_alias":"hr@operavaglobal.com","scope":"General HR enquiries and HR coordination."},
+    {"id":"hr-verification-andy","department":"hr","role_title":"Document Controller","nickname":"Andy","sender_alias":"hr@operavaglobal.com","scope":"Employment-verification document control only; cannot approve HR disclosure alone."},
+    {"id":"compliance-marlon","department":"compliance","role_title":"Compliance Officer","nickname":"Marlon","sender_alias":"compliance@operavaglobal.com","scope":"Compliance review, privacy and verification control."},
+    {"id":"client-support-andy","department":"vip","role_title":"Client Executive Support","nickname":"Andy","sender_alias":"client.vip@operavaglobal.com","scope":"VIP and executive client enquiries."},
+    {"id":"recruitment-joan","department":"recruitment","role_title":"Recruitment Assistant","nickname":"Joan","sender_alias":"talents@operavaglobal.com","scope":"Careers, applications and recruitment coordination."},
+    {"id":"finance-rian","department":"finance","role_title":"Finance Specialist","nickname":"Rian","sender_alias":"finance@operavaglobal.com","scope":"Finance enquiries; no banking credentials or payment secrets by email."},
+    {"id":"customer-service-lyn","department":"support","role_title":"Customer Service Representative","nickname":"Lyn","sender_alias":"cs@operavaglobal.com","scope":"Customer enquiries, service support and first-line assistance."},
+    {"id":"partnerships-kai","department":"partnerships","role_title":"Partnerships Coordinator","nickname":"Kai","sender_alias":"partnerships@operavaglobal.com","scope":"Partnership proposals and service-provider introductions."},
+    {"id":"technical-theo","department":"technical_support","role_title":"Technical Support Specialist","nickname":"Theo","sender_alias":"cs@operavaglobal.com","scope":"Technical issue triage and escalation."},
+    {"id":"marketing-mira","department":"marketing","role_title":"Marketing Coordinator","nickname":"Mira","sender_alias":"partnerships@operavaglobal.com","scope":"Consent-based campaigns, list hygiene and regional scheduling."}
+  ]
+}
