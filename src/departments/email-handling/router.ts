@@ -12,7 +12,7 @@ export type EmailDisposition =
 export type EmailCategory =
   | "otp_security" | "recruitment" | "application_status" | "employment_verification"
   | "service_enquiry" | "service_offering" | "partnership" | "compliance"
-  | "finance" | "technical_support" | "customer_service" | "marketing" | "general";
+  | "finance" | "technical_support" | "customer_service" | "marketing" | "general" | "vip";
 
 export interface EmailRoutingInput {
   to: string;
@@ -46,12 +46,12 @@ function normalizedHeaders(headers: Record<string, string | undefined> = {}): Re
   return Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), String(v || "")]));
 }
 
-export function isOtpMessage(input: Pick<EmailRoutingInput, "to" | "subject" | "headers">): boolean {
+export function isOtpMessage(input: Pick<EmailRoutingInput, "to" | "subject" | "headers"> & Partial<Pick<EmailRoutingInput, "bodyText">>): boolean {
   const headers = normalizedHeaders(input.headers);
   const declared = headers["x-operava-message-class"] || headers["x-email-category"] || "";
   return OTP_HEADER.test(declared) ||
     OTP_ALIAS.test(input.to.trim().toLowerCase()) ||
-    OTP_SUBJECT.test(input.subject) ||
+    OTP_SUBJECT.test(input.subject + " " + (input.bodyText || "")) ||
     headers["x-operava-otp"] === "1" ||
     headers["x-operava-security-message"] === "true";
 }
@@ -160,7 +160,8 @@ export function classifyAndRouteEmail(input: EmailRoutingInput): EmailRoutingDec
   if (/\b(partnership|partner with|strategic alliance|reseller|referral partner|channel partner|vendor partnership|collaboration)\b/i.test(text)) {
     return {
       disposition: "QUEUE_DEPARTMENT_REVIEW", category: "partnership",
-      departments: ["sales", "operations", "legal"], priority: "medium", requiresHumanReview: false,
+      departments: ["sales", "operations", "legal"], priority: "medium",
+      requiresHumanReview: /\\b(contract|agreement|terms|commission|pricing|legal)\\b/i.test(text),
       reason: "Partnership inquiry routed to Sales, with Operations feasibility and Legal review for terms."
     };
   }
