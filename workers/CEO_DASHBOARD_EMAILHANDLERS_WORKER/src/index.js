@@ -665,8 +665,8 @@ async function sendApprovedCase(caseId,env,message) {
   const row = await emailDb(env).prepare("SELECT * FROM email_cases WHERE id = ?").bind(caseId).first();
   if (!row || row.status !== "approved_pending_send") { message.ack(); return; }
   const configuredDueAt = row.response_due_at ? new Date(row.response_due_at).getTime() : 0;
-  const minimumDueAt = new Date(minimumReplyDueAt(row.received_at)).getTime();
-  const dueAt = Math.max(configuredDueAt,minimumDueAt);
+  const policyDueAt = new Date(replyDueAt(row.received_at,row.updated_at)).getTime();
+  const dueAt = Math.max(configuredDueAt,policyDueAt);
   const remaining = Math.ceil((dueAt-Date.now())/1000);
   if (remaining > 0) { message.retry({delaySeconds:Math.min(remaining,900)}); return; }
   const currentHash = await sha256Hex(row.response_draft || "");
