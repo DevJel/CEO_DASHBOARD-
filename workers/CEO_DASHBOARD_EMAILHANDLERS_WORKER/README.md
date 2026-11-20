@@ -10,7 +10,7 @@ Dedicated Operava email intake, routing, AI evaluation, departmental coordinatio
 - Queue: immediate AI/reviewer evaluation; approved substantive replies scheduled no earlier than five minutes after receipt and at least four minutes after approval
 - AI: Workers AI evaluation only; it cannot approve or send
 - Department coordination: authenticated CEO_MCP context endpoint; no CEO private memory
-- GM reviews first; unresolved/unavailable GM reviews escalate to CEO Dashboard
+- GM or Auditor may satisfy the executive review gate; unresolved/unavailable GM review escalates to CEO Dashboard
 - Outbound: existing Operava AWS SES SMTP credentials from Cloudflare Secrets Store
 
 ## Department personas
