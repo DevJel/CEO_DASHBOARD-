@@ -59,7 +59,8 @@
     "GM_REVIEW_SLA_MINUTES": "30",
     "ACCESS_TEAM_DOMAIN": "",
     "ACCESS_AUD": "",
-    "EMAIL_PUBLIC_BASE_URL": "https://media.operavaglobal.com",
+    "EMAIL_PUBLIC_BASE_URL": "https://ceo-dashboard-emailhandlers-worker.jelvan-business-operava.workers.dev",
+    "EMAIL_ASSET_BASE_URL": "https://media.operavaglobal.com",
     "OPS_ALERT_FROM": "executive@operavaglobal.com"
   },
   "secrets_store_secrets": [
