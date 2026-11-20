@@ -5,7 +5,7 @@ import { ticketNumber, minimumReplyDueAt, replyDueAt } from "../workers/CEO_DASH
 const received = "2026-11-21T01:00:00.000Z";
 
 test("ticket number is stable, date-scoped and readable", () => {
-  assert.equal(ticketNumber("4c4ffb06-e092-419c-a276-4fd192063b7b",received),"OPV-261121-4C4FFB06");
+  assert.equal(ticketNumber("4c4ffb06-e092-419c-a276-4fd192063b7b",received),"OPV-261121-4C4FFB06E092");
 });
 
 test("minimum reply time is never earlier than five minutes after intake", () => {
