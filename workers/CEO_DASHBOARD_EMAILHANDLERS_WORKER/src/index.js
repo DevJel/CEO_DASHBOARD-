@@ -5,6 +5,7 @@ import { evaluateEmail, sha256Hex } from "./ai-review.js";
 import { requireReviewer } from "./reviewer-auth.js";
 import { renderOperavaEmail } from "./email-template.js";
 import { readMcpBaseUrl } from "./mcp-config.js";
+import { ticketNumber, replyDueAt, minimumReplyDueAt } from "./workflow-policy.js";
 
 const encoder = new TextEncoder();
 function emailDb(env) {
@@ -277,7 +278,7 @@ async function rememberApprovedCase(env,row) {
     .bind(crypto.randomUUID(),row.sender_hash,row.thread_key,row.id,row.category,departments[0]||"support",terms,summary,"[]",at,expiry,at,at).run();
   await emailDb(env).prepare("DELETE FROM email_thread_memory WHERE expires_at<=?").bind(at).run();
 }
-function delayMinutes() { return 8 + crypto.getRandomValues(new Uint32Array(1))[0] % 11; }
+
 async function sha256(value, env) {
   const normalized = encoder.encode(value.toLowerCase().trim());
   const pepper = await env?.EMAIL_HASH_PEPPER?.get?.().catch(() => "");
@@ -329,6 +330,54 @@ function responseText(category, senderName, contexts) {
       : "";
   const persona = PERSONAS[category] || PERSONAS.general;
   return options[pick] + departmentNote + "\n\nKind regards,\n" + persona.nickname + "\n" + persona.title + "\nOperava Global\n" + persona.alias + "\nwww.operavaglobal.com\n\nPlease reply to this email thread if your message concerns the same request or information. If you have a different or unrelated issue, please start a new email so we can open a separate ticket and assist you more effectively.\n\nThis email and any attachments may contain confidential and privileged information intended solely for the named recipient. Unauthorized use, disclosure, copying, or distribution is prohibited. If you received this communication in error, please notify the sender and delete the message.\n© Operava Global. All Rights Reserved.";
+}
+async function sendAcknowledgement(caseId, env, receivedAt) {
+  const row = await emailDb(env).prepare("SELECT * FROM email_cases WHERE id=?").bind(caseId).first();
+  if (!row) return { status: "case_missing" };
+  const idempotencyKey = "ack:" + caseId;
+  const existing = await emailDb(env).prepare("SELECT id,status FROM email_delivery_attempts WHERE idempotency_key=?").bind(idempotencyKey).first();
+  if (existing) return { status: existing.status === "sent" ? "sent" : "reconciliation_required" };
+
+  const reference = ticketNumber(caseId, receivedAt);
+  const persona = PERSONAS[row.category] || PERSONAS.general;
+  const departmentNames = { hr:"Human Resources", compliance:"Compliance", legal:"Legal", sales:"Partnerships", operations:"Operations", support:"Customer Support", finance:"Finance", marketing:"Marketing", engineering:"Technical Support" };
+  const departments = JSON.parse(row.departments_json || "[]").map(key => departmentNames[key] || key.replace(/_/g," ")).filter(Boolean);
+  const team = departments.length ? departments.join(" and ") : TEAM[row.category] || "Customer Solutions";
+  const body = [
+    "Thank you for contacting Operava Global.",
+    "",
+    "We have received your inquiry and created a support ticket for it.",
+    "Ticket number: " + reference,
+    "Assigned team: " + team,
+    "",
+    "The relevant specialist team has been notified and will review your message. A specialist will reply to this email thread once the review is complete. If we need any additional information to investigate or provide an accurate response, we will contact you with specific questions.",
+    "",
+    "Please keep the ticket number above for your reference. If you have a different or unrelated issue, please start a new email.",
+    "",
+    "Kind regards,", persona.nickname, persona.title, "Operava Global", persona.alias, "www.operavaglobal.com"
+  ].join("\n");
+  const attemptId = crypto.randomUUID();
+  const at = new Date().toISOString();
+  await emailDb(env).prepare("INSERT INTO email_delivery_attempts (id,case_id,idempotency_key,provider,status,attempted_at) VALUES (?,?,?,?,?,?)")
+    .bind(attemptId,caseId,idempotencyKey,"aws-ses-smtp","attempting",at).run();
+  try {
+    const recipient = await decryptContactAddress(env,row.sender_ciphertext,row.sender_nonce);
+    const from = DEPARTMENT_SENDERS[row.category] || DEPARTMENT_SENDERS.general;
+    const messageId = await smtpSend(env,recipient,from,"We received your inquiry — Ticket " + reference,body,{
+      caseId:reference,fromName:persona.nickname.toUpperCase()+" FROM OPERAVA",
+      preheader:"Your Operava inquiry has been received. Ticket "+reference+".",
+      inReplyTo:row.provider_message_id,references:row.provider_message_id
+    });
+    await emailDb(env).prepare("UPDATE email_delivery_attempts SET status='sent',provider_message_id=? WHERE id=?").bind(messageId,attemptId).run();
+    await audit(env,caseId,"email.acknowledgement_sent",{provider:"aws-ses-smtp",ticketNumber:reference,from});
+    return {status:"sent",ticketNumber:reference};
+  } catch {
+    await emailDb(env).prepare("UPDATE email_delivery_attempts SET status='outcome_unknown',error_code='acknowledgement_smtp_outcome_unknown' WHERE id=?").bind(attemptId).run();
+    await audit(env,caseId,"email.acknowledgement_delivery_reconciliation_required",{errorCode:"acknowledgement_smtp_outcome_unknown",ticketNumber:reference});
+    await notifyOps(env,"acknowledgement","smtp_outcome_unknown",caseId);
+    console.error("Acknowledgement delivery requires reconciliation.",{caseId,errorCode:"acknowledgement_smtp_outcome_unknown"});
+    return {status:"outcome_unknown",ticketNumber:reference};
+  }
 }
 function htmlEscape(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 function base64(s) { return btoa(unescape(encodeURIComponent(s))); }
@@ -499,9 +548,9 @@ async function handleInbound(message, env) {
   const duplicate = await emailDb(env).prepare("SELECT id FROM email_cases WHERE provider_message_id=?").bind(providerId).first();
   if (duplicate?.id) return;
   const id = crypto.randomUUID();
-  const delay = delayMinutes();
   const receivedAt = new Date().toISOString();
-  const dueAt = new Date(Date.now()+delay*60000).toISOString();
+  const delay = 5;
+  const dueAt = minimumReplyDueAt(receivedAt);
   const rawKey = "quarantine/" + id + (hasAttachment ? ".txt" : ".eml");
   // Never persist unscanned attachment bytes. Keep only the text body and metadata for reviewer triage.
   const safeStoredBody = hasAttachment
@@ -538,8 +587,9 @@ async function handleInbound(message, env) {
       await emailDb(env).prepare("INSERT INTO email_case_assignments (id,case_id,department,assignment_status,assigned_at) VALUES (?,?,?,'provisional',?)")
         .bind(crypto.randomUUID(),id,department,receivedAt).run();
     }
-    await audit(env,id,"email.queued_for_ai_evaluation_and_human_approval",{reason:"all_business_email_requires_review",responseDelayMinutes:delay});
-    await env.EMAIL_QUEUE.send({caseId:id,stage:"evaluate"},{delaySeconds:delay*60});
+    await sendAcknowledgement(id,env,receivedAt);
+    await audit(env,id,"email.queued_for_ai_evaluation_and_human_approval",{reason:"immediate_department_routing_and_ai_review",minimumResponseMinutes:5,acknowledgement:"attempted"});
+    await env.EMAIL_QUEUE.send({caseId:id,stage:"evaluate"});
   } catch (error) {
     await env.EMAIL_RAW.delete(rawKey).catch(()=>{});
     await emailDb(env).prepare("UPDATE email_ingress_receipts SET status='failed' WHERE provider_message_id=?").bind(providerId).run().catch(()=>{});
@@ -561,8 +611,8 @@ function requiredApprovalTypes(category) {
     finance: ["finance"],
     partnership: ["sales"],
     service_offering: ["sales"],
-    service_enquiry: ["sales"],
-    technical_support: ["support"]
+    service_enquiry: [],
+    technical_support: []
   }[category] || [];
   return [...extra, "gm"];
 }
@@ -614,7 +664,9 @@ async function evaluateCase(caseId, env) {
 async function sendApprovedCase(caseId,env,message) {
   const row = await emailDb(env).prepare("SELECT * FROM email_cases WHERE id = ?").bind(caseId).first();
   if (!row || row.status !== "approved_pending_send") { message.ack(); return; }
-  const dueAt = row.response_due_at ? new Date(row.response_due_at).getTime() : Date.now();
+  const configuredDueAt = row.response_due_at ? new Date(row.response_due_at).getTime() : 0;
+  const minimumDueAt = new Date(minimumReplyDueAt(row.received_at)).getTime();
+  const dueAt = Math.max(configuredDueAt,minimumDueAt);
   const remaining = Math.ceil((dueAt-Date.now())/1000);
   if (remaining > 0) { message.retry({delaySeconds:Math.min(remaining,900)}); return; }
   const currentHash = await sha256Hex(row.response_draft || "");
@@ -657,7 +709,7 @@ async function sendApprovedCase(caseId,env,message) {
   }
   await emailDb(env).prepare("UPDATE email_delivery_attempts SET status='sent',provider_message_id=? WHERE id=?").bind(messageId,attemptId).run();
   await emailDb(env).prepare("UPDATE email_cases SET status='responded',response_message_id=?,updated_at=? WHERE id=?").bind(messageId,new Date().toISOString(),caseId).run();
-  await audit(env,caseId,"email.response_sent",{provider:"aws-ses-smtp",from,delayPolicy:"minimum-random-8-to-18-minutes-from-intake",approvedDraftHash:currentHash,departmentCount:departments.length});
+  await audit(env,caseId,"email.response_sent",{provider:"aws-ses-smtp",from,delayPolicy:"scheduled-at-max-of-five-minutes-after-intake-or-four-minutes-after-approval",approvedDraftHash:currentHash,departmentCount:departments.length});
   await rememberApprovedCase(env,{...row,id:caseId});
   message.ack();
 }
@@ -811,7 +863,7 @@ async function reviewApi(request,env,url) {
   const path = url.pathname;
   const isQueue = path === "/api/review-queue";
   const caseMatch = path.match(/^\/api\/cases\/([a-f0-9-]+)(?:\/(approve|gm-unavailable|ai-evaluate|draft|verify-contact|verify-evidence|document))?$/i);
-  const allowed = ["gm","ceo","hr","compliance","finance","sales","support","marketing","operations","engineering","legal","analytics"];
+  const allowed = ["gm","auditor","ceo","hr","compliance","finance","sales","support","marketing","operations","engineering","legal","analytics"];
   const auth = await requireReviewer(request,env,allowed);
   if (!auth.ok) return Response.json({error:auth.error},{status:auth.status});
   const actor = auth.identity.email;
@@ -914,8 +966,9 @@ async function reviewApi(request,env,url) {
     if (row.status !== "responded") return Response.json({error:"A document can be generated only after the case response and required approvals are complete."},{status:409});
     const approvalRows = await emailDb(env).prepare("SELECT approval_type,decision,content_sha256 FROM email_approvals WHERE case_id=? AND content_sha256=?").bind(caseId,row.response_content_sha256||"").all();
     const approved = new Set((approvalRows.results||[]).filter(x=>x.decision==="approved").map(x=>x.approval_type));
-    const required = ["gm",...requiredApprovalTypes(row.category)];
-    if (!required.every(type=>approved.has(type)) && !approved.has("ceo")) return Response.json({error:"Required approvals for the exact response version are missing."},{status:409});
+    const required = requiredApprovalTypes(row.category).filter(type=>type!=="gm");
+    const reviewerGate = approved.has("gm") || approved.has("auditor") || approved.has("ceo");
+    if (!required.every(type=>approved.has(type)) || !reviewerGate) return Response.json({error:"A GM or Auditor approval and any mandatory HR/Compliance/department approvals for the exact response version are required."},{status:409});
     const title = String(payload.title||"Operava Global Correspondence").slice(0,120);
     const body = String(payload.body||"").trim().slice(0,12000);
     if (!body || /\b(?:otp|one[- ]time code|password|passcode|banking password|card security code)\b/i.test(body)) return Response.json({error:"Provide document text without credentials or authentication secrets."},{status:400});
@@ -993,7 +1046,7 @@ async function reviewApi(request,env,url) {
   if (action === "approve") {
     const type = String(payload.approvalType||"gm").toLowerCase();
     const decision = String(payload.decision||"approved").toLowerCase();
-    const permitted = {gm:"gm",ceo:"ceo",hr:"hr",compliance:"compliance",finance:"finance",sales:"sales",support:"support",marketing:"marketing"};
+    const permitted = {gm:"gm",auditor:"auditor",ceo:"ceo",hr:"hr",compliance:"compliance",finance:"finance",sales:"sales",support:"support",marketing:"marketing"};
     if (!permitted[type] || !["approved","rejected","needs_changes"].includes(decision)) return Response.json({error:"Invalid approval type or decision."},{status:400});
     if (!roles.includes(type)) return Response.json({error:"Reviewer role does not match approval type."},{status:403});
     if (type==="ceo" && row.status!=="awaiting_ceo_approval") return Response.json({error:"CEO approval is only available for escalated cases."},{status:409});
@@ -1011,7 +1064,7 @@ async function reviewApi(request,env,url) {
     const approvals = await emailDb(env).prepare("SELECT approval_type,decision,content_sha256 FROM email_approvals WHERE case_id=? AND content_sha256=?").bind(caseId,draftHash).all();
     const approvedTypes = new Set((approvals.results||[]).filter(x=>x.decision==="approved").map(x=>x.approval_type));
     const departmentDone = required.filter(x=>x!=="gm").every(x=>approvedTypes.has(x));
-    const gmDone = approvedTypes.has("gm") || (approvedTypes.has("ceo") && row.status==="awaiting_ceo_approval");
+    const gmDone = approvedTypes.has("gm") || approvedTypes.has("auditor") || (approvedTypes.has("ceo") && row.status==="awaiting_ceo_approval");
     if (departmentDone && gmDone) {
       if (row.category==="application_status" && !["verified_by_reviewer","reused_verified_contact"].includes(row.identity_check_status)) {
         return Response.json({error:"Applicant sender identity must be verified before sharing application-specific status.",missingEvidence:["verified_sender_identity"]},{status:409});
@@ -1030,9 +1083,10 @@ async function reviewApi(request,env,url) {
         if(!documentChecked("document_integrity")) missing.push("document_integrity_or_not_applicable");
         if(missing.length) return Response.json({error:"Employment verification cannot be released until all mandatory verification evidence is recorded.",missingEvidence:missing},{status:409});
       }
-      const due = row.response_due_at ? new Date(row.response_due_at).getTime() : Date.now();
+      const scheduledAt = replyDueAt(row.received_at,at);
+      const due = new Date(scheduledAt).getTime();
       const delay = Math.max(0,Math.ceil((due-Date.now())/1000));
-      await emailDb(env).prepare("UPDATE email_cases SET status='approved_pending_send',human_approval_status='approved',updated_at=? WHERE id=?").bind(at,caseId).run();
+      await emailDb(env).prepare("UPDATE email_cases SET status='approved_pending_send',human_approval_status='approved',response_due_at=?,updated_at=? WHERE id=?").bind(scheduledAt,at,caseId).run();
       await env.EMAIL_QUEUE.send({caseId,stage:"send"},{delaySeconds:Math.min(delay,900)});
       await audit(env,caseId,"email.approval_complete_send_queued",{requiredApprovals:required,approvedTypes:[...approvedTypes],remainingDelaySeconds:delay});
       return Response.json({ok:true,status:"approved_pending_send",requiredApprovals:required,approvedTypes:[...approvedTypes]});
