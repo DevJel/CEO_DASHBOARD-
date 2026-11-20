@@ -682,7 +682,7 @@ export default {
       const ready = db && queue && smtp;
       return Response.json({ ok: ready, database: db, queue, smtp, mcpConfigured: Boolean(env.MCP_URL && env.MCP_TOKEN), aiConfigured: Boolean(env.AI), reviewerAuthConfigured: Boolean(env.ACCESS_TEAM_DOMAIN && env.ACCESS_AUD && env.EMAIL_REVIEWER_MAP), otpForwardingConfigured: Boolean(env.OTP_FORWARD_TO), mode: "test" }, { status: ready ? 200 : 503 });
     }
-    if (url.pathname === "/api/review-queue" || /^\/api\/cases\//.test(url.pathname)) return reviewApi(request,env,url);
+    if (url.pathname === "/api/review-queue" || url.pathname === "/api/dead-letters" || url.pathname === "/api/ai-playground" || url.pathname === "/api/ai-playground/evaluate" || /^\/api\/cases\//.test(url.pathname)) return reviewApi(request,env,url);
     return new Response("Not found", { status: 404 });
   },
   async email(message, env) { await handleInbound(message, env); },
