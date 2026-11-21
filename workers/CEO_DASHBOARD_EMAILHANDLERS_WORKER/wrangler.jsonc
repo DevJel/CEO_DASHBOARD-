@@ -6,7 +6,9 @@
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
-    "run_worker_first": ["/brand/*"]
+    "run_worker_first": [
+      "/brand/*"
+    ]
   },
   "compatibility_date": "2026-11-20",
   "workers_dev": true,
@@ -53,7 +55,6 @@
     ]
   },
   "vars": {
-    "MCP_URL": "https://im-the-ceo-mcp.imtheceomcp.workers.dev",
     "EMAIL_WORKER_LOGICAL_NAME": "CEO_DASHBOARD_EMAILHANDLERS_WORKER",
     "EMAIL_WORKER_MODE": "test",
     "GM_REVIEW_SLA_MINUTES": "30",
@@ -89,8 +90,6 @@
       "store_id": "d788b8e2a7124ed4983520b7cf9c8357",
       "secret_name": "SES_SMTP_PASSWORD"
     },
-
-
     {
       "binding": "ADMIN_EMAIL",
       "store_id": "d788b8e2a7124ed4983520b7cf9c8357",
@@ -135,6 +134,11 @@
       "binding": "EMAIL_OPS_ALERT_TO",
       "store_id": "d788b8e2a7124ed4983520b7cf9c8357",
       "secret_name": "EMAIL_OPS_ALERT_TO"
+    },
+    {
+      "binding": "MCP_URL",
+      "store_id": "d788b8e2a7124ed4983520b7cf9c8357",
+      "secret_name": "MCP_URL"
     }
   ],
   "ai": {
