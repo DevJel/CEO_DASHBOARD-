@@ -29,6 +29,8 @@ A follow-up API read confirms both Worker settings and the active deployment ver
 
 ## Email Handler environment and data integrity
 
+The live Email Handler /readyz endpoint returned HTTP 200 while its JSON still reported reviewerAuthConfigured=false, otpForwardingConfigured=false and mode=test. Treat this as a false-positive readiness response from the older deployed runtime, not as production readiness. The current repository source has a stricter readiness predicate that includes reviewer authorization, OTP forwarding, hash pepper, contact encryption and operations alert configuration; deploying that source remains blocked by the D1-to-Turso data migration.
+
 The live Email Handler Worker remains configured against test resources:
 
 - D1 binding: EMAIL_DB → database 37ec55b4-b9c1-4f37-9faa-e840100394f7
