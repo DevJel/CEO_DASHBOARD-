@@ -443,7 +443,7 @@ These are target filenames only; no screenshot files are being represented as ex
 | MCP Bridge Worker | Deployed with service binding to Core |
 | CEO Dashboard Worker | Not present in target account; public `/` and `/healthz` return 404 |
 | CEO Dashboard Access application | Exists; policy still allows entire Operava domain and has no explicit MFA requirement |
-| Email Handler Worker | Health HTTP 200; readiness has database/queue/SMTP/MCP/AI true, reviewer auth false, OTP forwarding false; mode is `test` |
+| Email Handler Worker | Health HTTP 200; legacy `/readyz` returns HTTP 200 despite reviewer auth false, OTP forwarding false and `mode=test` (false-positive readiness; treat as not ready) |
 | Email Handler database | Live D1 binding with 2 cases, 5 events and 4 assignments; Turso target tables queried are empty |
 | Email Handler active queue | Backlog 0 |
 | Email Handler DLQ | 3 messages (204 bytes); not replayed |
