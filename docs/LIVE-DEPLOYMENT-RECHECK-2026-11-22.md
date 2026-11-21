@@ -79,13 +79,17 @@ The DLQ messages were not replayed, purged or deleted.
 
 ## Repository checks
 
-Two stale test assertions/fixtures were corrected on main:
+Repository security and regression changes committed to main during this recheck:
 
 - The Dashboard request-size test now matches the actual cloned-body byte-length guard.
 - MCP URL rejection fixtures now use the approved hostname while testing invalid protocol, credentials, path, query and fragment components.
+- Dashboard Access JWT validation now bounds token size, requires typed expiry/subject/email claims, rejects explicitly unverified email claims, and fetches JWKS with a five-second timeout and redirects disabled.
+- JWKS parsing now fails closed and only accepts signing keys marked for signatures/RS256 when those metadata fields are present.
+- OPTIONS Allow metadata now includes POST, matching the implemented state-changing API methods.
+- Regression tests cover the JWT/JWKS and Allow-header controls.
 
 The GitHub Actions result for the latest main commits has not yet been independently confirmed by the available workflow-run lookup. Do not mark CI green until GitHub reports a completed successful run.
 
 ## Change boundary
 
-This recheck corrected only the MCP Core secret-binding metadata and two repository test fixtures. It did not deploy a new Worker version intentionally, read any secret values, modify Access policies, rotate credentials, alter the D1/Turso data, send email, or replay queue messages.
+This recheck corrected the MCP Core secret-binding metadata, hardened Dashboard Access JWT/JWKS handling, corrected test fixtures and updated regression tests. It did not deploy the Dashboard or Email Handler, read any secret values, modify Access policies, rotate credentials, alter D1/Turso data, send email, or replay queue messages.
