@@ -9,7 +9,7 @@ interface Env {
   ADMIN_EMAIL: SecretBinding;
   MCP_PROTOCOL?: string;
 }
-interface AccessClaims { aud?: string[]; exp?: number; nbf?: number; iss?: string; email?: string; sub?: string; }
+interface AccessClaims { aud?: string[]; exp?: number; nbf?: number; iss?: string; email?: string; email_verified?: boolean; sub?: string; }
 interface McpEnvelope { jsonrpc: string; id?: number | string; method?: string; params?: Record<string, unknown>; result?: any; error?: { code: number; message: string }; }
 const encoder = new TextEncoder();
 const asArrayBuffer = (bytes: Uint8Array): ArrayBuffer => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
