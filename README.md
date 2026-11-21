@@ -459,7 +459,7 @@ These are target filenames only; no screenshot files are being represented as ex
 4. CEO Dashboard Worker must be deployed in the IM THE CEO MCP account after Access and credentials are verified.
 5. Access policy must be narrowed to exact CEO identity and MFA/strong authentication.
 6. Email reviewer map and OTP forwarding destination must be configured and validated.
-7. A private `EMAIL_REVIEW_PROXY_TOKEN` must be provisioned consistently in both account-specific stores before the cross-account proxy PR can be deployed.
+7. A private `EMAIL_REVIEW_PROXY_TOKEN` must be provisioned consistently in both account-specific stores before the Dashboard and Email Handler proxy integration can be deployed.
 8. Reconcile/migrate existing D1 cases, assignments, events, approvals, raw-object references and queue/DLQ state before any Turso-backed Email Handler deployment.
 9. Investigate the three DLQ messages without blind replay.
 10. Complete end-to-end email intake → department MCP context → AI evaluation → human approval → timing gate → SES delivery tests.
