@@ -19,7 +19,7 @@ test("Email Handler MCP endpoint is resolved from the Operava Secret Store", () 
 test("Email Handler config declares its required dependency bindings", () => {
   const secrets = new Map((config.secrets_store_secrets || []).map(item => [item.binding, item]));
   for (const name of [
-    "MCP_TOKEN", "TURSO_DATABASE_URL", "TURSO_AUTH_TOKEN", "EMAIL_REVIEWER_MAP",
+    "MCP_TOKEN", "EMAIL_REVIEW_PROXY_TOKEN", "TURSO_DATABASE_URL", "TURSO_AUTH_TOKEN", "EMAIL_REVIEWER_MAP",
     "OTP_FORWARD_TO", "EMAIL_HASH_PEPPER", "EMAIL_CONTACT_ENCRYPTION_KEY",
     "EMAIL_OPS_ALERT_TO", "SES_SMTP_HOST", "SES_SMTP_PORT", "SES_SMTP_REGION",
     "SES_SMTP_USERNAME", "SES_SMTP_PASSWORD"
