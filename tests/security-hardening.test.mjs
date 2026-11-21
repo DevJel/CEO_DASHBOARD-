@@ -35,3 +35,13 @@ test("Dashboard POST APIs enforce same-origin requests and body limits", async (
   assert.ok(source.includes("declaredLength > 32768"));
   assert.ok(source.includes("bodyBytes.byteLength > 32768"));
 });
+
+test("Email review APIs require a private server-to-server proxy credential", async () => {
+  const dashboard = await read("../src/index.ts");
+  const emailWorker = await read("../workers/CEO_DASHBOARD_EMAILHANDLERS_WORKER/src/index.js");
+  assert.ok(dashboard.includes("EMAIL_REVIEW_PROXY_TOKEN.get()"));
+  assert.ok(dashboard.includes('"x-operava-email-proxy-token": proxyToken'));
+  assert.ok(emailWorker.includes('request.headers.get("x-operava-email-proxy-token")'));
+  assert.ok(emailWorker.includes('crypto.subtle.digest("SHA-256"'));
+  assert.ok(emailWorker.includes("proxyMismatch !== 0"));
+});
