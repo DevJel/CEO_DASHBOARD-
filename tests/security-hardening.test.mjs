@@ -48,6 +48,12 @@ test("Dashboard POST APIs enforce same-origin requests and body limits", async (
   assert.ok(source.includes('"allow": "GET, POST, OPTIONS"'));
 });
 
+test("Email Handler readiness fails closed when reviewer, OTP or integrity controls are missing", async () => {
+  const source = await read("../workers/CEO_DASHBOARD_EMAILHANDLERS_WORKER/src/index.js");
+  assert.ok(source.includes("const ready = db && queue && smtp && mcpConfigured && aiConfigured && reviewerAuthConfigured && otpForwardingConfigured && hashPepper && contactEncryptionKey && opsAlertConfigured"));
+  assert.ok(source.includes("mode:\"test\""));
+});
+
 test("Email review proxy requires a private cross-account credential", async () => {
   const dashboard = await read("../src/index.ts");
   const emailWorker = await read("../workers/CEO_DASHBOARD_EMAILHANDLERS_WORKER/src/index.js");
