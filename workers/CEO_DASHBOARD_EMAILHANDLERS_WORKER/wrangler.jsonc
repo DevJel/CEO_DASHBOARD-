@@ -139,6 +139,11 @@
       "binding": "MCP_URL",
       "store_id": "d788b8e2a7124ed4983520b7cf9c8357",
       "secret_name": "MCP_URL"
+    },
+    {
+      "binding": "EMAIL_REVIEW_PROXY_TOKEN",
+      "store_id": "d788b8e2a7124ed4983520b7cf9c8357",
+      "secret_name": "EMAIL_REVIEW_PROXY_TOKEN"
     }
   ],
   "ai": {
