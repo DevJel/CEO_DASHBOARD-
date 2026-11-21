@@ -56,7 +56,7 @@ async function verifyAccess(request: Request, env: Env): Promise<AccessClaims> {
   if (claims.iss !== issuer || !Array.isArray(claims.aud) || !claims.aud.includes(env.ACCESS_AUD)) throw new Error("Access token issuer or audience mismatch.");
   let key = keyCache.get(header.kid);
   if (!key) {
-    const response = await fetch(`${issuer}/cdn-cgi/access/certs`, { headers: { accept: "application/json" } });
+    const response = await fetch(`${issuer}/cdn-cgi/access/certs`, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(5000), redirect: "error" });
     if (!response.ok) throw new Error("Unable to retrieve Cloudflare Access signing keys.");
     const jwks = await response.json() as { keys: Array<JsonWebKey & { kid?: string }> };
     const jwk = jwks.keys.find(item => item.kid === header.kid);
@@ -75,11 +75,11 @@ async function mcpRequest(env: Env, method: string, params?: Record<string, unkn
   const [mcpUrl, mcpToken] = await Promise.all([env.MCP_URL.get(), env.MCP_TOKEN.get()]);
   if (!mcpUrl || !mcpToken) throw new Error("MCP service credentials are not configured.");
   const endpoint = new URL(mcpUrl);
-  if (endpoint.protocol !== "https:" || endpoint.hostname !== "im-the-ceo-mcp.imtheceomcp.workers.dev" || endpoint.pathname !== "/mcp") throw new Error("MCP endpoint does not match the approved HTTPS service.");
+  if (endpoint.protocol !== "https:" || endpoint.hostname !== "im-the-ceo-mcp.imtheceomcp.workers.dev" || endpoint.port !== "" || endpoint.username || endpoint.password || endpoint.search || endpoint.hash || endpoint.pathname !== "/mcp") throw new Error("MCP endpoint does not match the approved HTTPS service.");
   const id = crypto.randomUUID();
   const response = await fetch(endpoint, {
     method: "POST", headers: { authorization: `Bearer ${mcpToken}`, "content-type": "application/json", accept: "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id, method, params: params || {} }), redirect: "error", signal: AbortSignal.timeout(10000)
+    body: JSON.stringify({ jsonrpc: "2.0", id, method, params: params || {} }), redirect: "error", signal: AbortSignal.timeout(10000), redirect: "error", signal: AbortSignal.timeout(10000)
   });
   if (!response.ok) throw new Error(`MCP request failed (HTTP ${response.status}).`);
   if (!(response.headers.get("content-type") || "").includes("application/json")) throw new Error("MCP returned an unsupported response format.");
@@ -146,7 +146,7 @@ export default {
         const [mcpUrl, mcpToken] = await Promise.all([env.MCP_URL.get(), env.MCP_TOKEN.get()]);
         if (!mcpUrl || !mcpToken) return json({ ok: false, service: "ceo-dashboard-worker", mcp: "credentials_unavailable" }, 503);
         const endpoint = new URL(mcpUrl);
-        if (endpoint.protocol !== "https:" || endpoint.hostname !== "im-the-ceo-mcp.imtheceomcp.workers.dev") return json({ ok: false, service: "ceo-dashboard-worker", mcp: "endpoint_not_allowed" }, 503);
+        if (endpoint.protocol !== "https:" || endpoint.hostname !== "im-the-ceo-mcp.imtheceomcp.workers.dev" || endpoint.port !== "" || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) return json({ ok: false, service: "ceo-dashboard-worker", mcp: "endpoint_not_allowed" }, 503);
         const response = await fetch(new URL("/readyz", endpoint.origin), { headers: { authorization: `Bearer ${mcpToken}` }, signal: AbortSignal.timeout(8000) });
         const state = await response.json() as { ok?: boolean; database?: string };
         return json({ ok: response.ok && state.ok === true, service: "ceo-dashboard-worker", mcp: response.ok ? "ready" : "not_ready", database: state.database || "unavailable" }, response.ok && state.ok ? 200 : 503);
@@ -193,7 +193,7 @@ export default {
             const [mcpUrl, mcpToken] = await Promise.all([env.MCP_URL.get(), env.MCP_TOKEN.get()]);
             if (!mcpUrl || !mcpToken) return json({ ok: false, dashboard: "authenticated", mcp: "credentials_unavailable", database: "unknown" }, 503);
             const endpoint = new URL(mcpUrl);
-            if (endpoint.protocol !== "https:" || endpoint.hostname !== "im-the-ceo-mcp.imtheceomcp.workers.dev") return json({ ok: false, dashboard: "authenticated", mcp: "endpoint_not_allowed", database: "unknown" }, 503);
+            if (endpoint.protocol !== "https:" || endpoint.hostname !== "im-the-ceo-mcp.imtheceomcp.workers.dev" || endpoint.port !== "" || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) return json({ ok: false, dashboard: "authenticated", mcp: "endpoint_not_allowed", database: "unknown" }, 503);
             const response = await fetch(new URL("/readyz", endpoint.origin), { headers: { authorization: `Bearer ${mcpToken}` }, signal: AbortSignal.timeout(8000) });
             const state = await response.json() as { ok?: boolean; database?: string };
             return json({ ok: response.ok && state.ok === true, dashboard: "authenticated", mcp: response.ok ? "ready" : "not_ready", database: state.database || "unavailable" }, response.ok && state.ok ? 200 : 503);
