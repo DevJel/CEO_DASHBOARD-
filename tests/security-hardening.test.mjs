@@ -33,5 +33,5 @@ test("Dashboard POST APIs enforce same-origin requests and body limits", async (
   const source = await read("../src/index.ts");
   assert.ok(source.includes('request.headers.get("origin") !== url.origin'));
   assert.ok(source.includes("declaredLength > 32768"));
-  assert.ok(source.includes("body.byteLength > 32768"));
+  assert.ok(source.includes("bodyBytes.byteLength > 32768"));
 });
