@@ -45,3 +45,14 @@ test("Email review APIs require a private server-to-server proxy credential", as
   assert.ok(emailWorker.includes('crypto.subtle.digest("SHA-256"'));
   assert.ok(emailWorker.includes("proxyMismatch !== 0"));
 });
+
+test("Dashboard and Email Handler configs bind the cross-account proxy secret locally", async () => {
+  const dashboard = JSON.parse(await readFile(new URL("../wrangler.jsonc", import.meta.url), "utf8"));
+  const emailWorker = JSON.parse(await readFile(new URL("../workers/CEO_DASHBOARD_EMAILHANDLERS_WORKER/wrangler.jsonc", import.meta.url), "utf8"));
+  const dashboardBinding = (dashboard.secrets_store_secrets || []).find(item => item.binding === "EMAIL_REVIEW_PROXY_TOKEN");
+  const emailBinding = (emailWorker.secrets_store_secrets || []).find(item => item.binding === "EMAIL_REVIEW_PROXY_TOKEN");
+  assert.equal(dashboardBinding?.store_id, "5ee7e9a0c61143849ce9e226fdd30393");
+  assert.equal(dashboardBinding?.secret_name, "EMAIL_REVIEW_PROXY_TOKEN");
+  assert.equal(emailBinding?.store_id, "d788b8e2a7124ed4983520b7cf9c8357");
+  assert.equal(emailBinding?.secret_name, "EMAIL_REVIEW_PROXY_TOKEN");
+});
