@@ -25,7 +25,7 @@ The binding metadata has now been corrected in the IM THE CEO MCP account:
 - Store: 5ee7e9a0c61143849ce9e226fdd30393
 - Secret name: EMAIL_HANDLER_TOKEN
 
-A follow-up API read confirms the binding now points to the dedicated secret. This fixes configuration drift only. It does not prove that the value equals the Operava Email Handler's MCP_TOKEN; secret values are write-only. A controlled positive/negative authenticated MCP test remains required.
+A follow-up API read confirms both Worker settings and the active deployment version 11 resource now point to the dedicated secret. This fixes configuration drift only. It does not prove that the value equals the Operava Email Handler's MCP_TOKEN; secret values are write-only. A controlled positive/negative authenticated MCP test remains required.
 
 ## Email Handler environment and data integrity
 
