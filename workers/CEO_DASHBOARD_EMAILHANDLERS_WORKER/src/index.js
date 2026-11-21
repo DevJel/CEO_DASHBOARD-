@@ -873,6 +873,23 @@ async function unsubscribeEndpoint(request,env,url) {
   return new Response("You have been unsubscribed from Operava Global marketing emails.",{headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
 }
 async function reviewApi(request,env,url) {
+  // Require a private server-to-server credential in addition to the Access JWT.
+  // This prevents a dashboard Access assertion from being replayed directly against the public Worker URL.
+  const expectedProxyToken = await env.EMAIL_REVIEW_PROXY_TOKEN?.get?.().catch(() => "");
+  const suppliedProxyToken = request.headers.get("x-operava-email-proxy-token") || "";
+  if (!expectedProxyToken || expectedProxyToken.length < 32 || suppliedProxyToken.length < 32 || suppliedProxyToken.length > 256) {
+    return Response.json({error:"Email review proxy authentication is unavailable."},{status:503});
+  }
+  const [expectedDigest, suppliedDigest] = await Promise.all([
+    crypto.subtle.digest("SHA-256", encoder.encode(expectedProxyToken)),
+    crypto.subtle.digest("SHA-256", encoder.encode(suppliedProxyToken))
+  ]);
+  const expectedBytes = new Uint8Array(expectedDigest);
+  const suppliedBytes = new Uint8Array(suppliedDigest);
+  let proxyMismatch = expectedProxyToken.length === suppliedProxyToken.length ? 0 : 1;
+  for (let i=0;i<expectedBytes.length;i++) proxyMismatch |= expectedBytes[i] ^ suppliedBytes[i];
+  if (proxyMismatch !== 0) return Response.json({error:"Email review proxy authentication failed."},{status:401});
+
   const path = url.pathname;
   const isQueue = path === "/api/review-queue";
   const caseMatch = path.match(/^\/api\/cases\/([a-f0-9-]+)(?:\/(approve|gm-unavailable|ai-evaluate|draft|verify-contact|verify-evidence|document))?$/i);
