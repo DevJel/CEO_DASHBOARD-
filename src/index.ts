@@ -45,23 +45,24 @@ function b64url(input: string): Uint8Array {
 }
 async function verifyAccess(request: Request, env: Env): Promise<AccessClaims> {
   const token = request.headers.get("cf-access-jwt-assertion");
-  if (!token || !env.ACCESS_TEAM_DOMAIN || !env.ACCESS_AUD) throw new Error("Cloudflare Access authentication is required.");
+  if (!token || token.length < 100 || token.length > 8192 || !env.ACCESS_TEAM_DOMAIN || !env.ACCESS_AUD) throw new Error("Cloudflare Access authentication is required.");
   const parts = token.split(".");
-  if (parts.length !== 3) throw new Error("Invalid Access assertion.");
+  if (parts.length !== 3 || parts.some(part => !part)) throw new Error("Invalid Access assertion.");
   const header = JSON.parse(new TextDecoder().decode(b64url(parts[0]))) as { kid?: string; alg?: string };
   const claims = JSON.parse(new TextDecoder().decode(b64url(parts[1]))) as AccessClaims;
   if (header.alg !== "RS256" || !header.kid) throw new Error("Unsupported Access token.");
   const nowSeconds = Math.floor(Date.now() / 1000);
-  if (!claims.exp || claims.exp <= nowSeconds || (claims.nbf && claims.nbf > nowSeconds + 30) || !claims.sub) throw new Error("Access assertion is expired or invalid.");
+  if (!Number.isInteger(claims.exp) || claims.exp <= nowSeconds || (claims.nbf && (!Number.isInteger(claims.nbf) || claims.nbf > nowSeconds + 30)) || typeof claims.sub !== "string" || !claims.sub || typeof claims.email !== "string" || !claims.email.trim() || claims.email_verified === false) throw new Error("Access assertion is expired or invalid.");
   const issuer = `https://${env.ACCESS_TEAM_DOMAIN.replace(/^https?:\/\//, "").replace(/\/$/, "")}`;
   if (claims.iss !== issuer || !Array.isArray(claims.aud) || !claims.aud.includes(env.ACCESS_AUD)) throw new Error("Access token issuer or audience mismatch.");
   let key = keyCache.get(header.kid);
   if (!key) {
-    const response = await fetch(`${issuer}/cdn-cgi/access/certs`, { headers: { accept: "application/json" } });
+    const response = await fetch(`${issuer}/cdn-cgi/access/certs`, { headers: { accept: "application/json" }, redirect: "error", signal: AbortSignal.timeout(5000) });
     if (!response.ok) throw new Error("Unable to retrieve Cloudflare Access signing keys.");
-    const jwks = await response.json() as { keys: Array<JsonWebKey & { kid?: string }> };
-    const jwk = jwks.keys.find(item => item.kid === header.kid);
-    if (!jwk) throw new Error("Unknown Access signing key.");
+    const jwks = await response.json() as { keys?: Array<JsonWebKey & { kid?: string; use?: string; alg?: string }> };
+    if (!Array.isArray(jwks.keys)) throw new Error("Cloudflare Access signing keys are malformed.");
+    const jwk = jwks.keys.find(item => item.kid === header.kid && (!item.use || item.use === "sig") && (!item.alg || item.alg === "RS256"));
+    if (!jwk) throw new Error("Unknown or unsupported Access signing key.");
     key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
     keyCache.set(header.kid, key);
   }
@@ -132,7 +133,7 @@ const html = "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { "allow": "GET, OPTIONS" } });
+    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { "allow": "GET, POST, OPTIONS" } });
     // Same-origin protection for every state-changing dashboard API request.
     // Cloudflare Access authenticates identity; Origin validation prevents cross-site request forgery.
     if (request.method === "POST" && url.pathname.startsWith("/api/")) {
