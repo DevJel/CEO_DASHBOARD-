@@ -22,8 +22,8 @@ test("returns null when the MCP URL is not configured", async () => {
 
 test("rejects non-HTTPS and URL injection components", async () => {
   for (const value of [
-    "http://mcp.example.com",
-    "https://user:pass@mcp.example.com",
+    "http://im-the-ceo-mcp.imtheceomcp.workers.dev",
+    "https://user:pass@im-the-ceo-mcp.imtheceomcp.workers.dev",
     "https://im-the-ceo-mcp.imtheceomcp.workers.dev/path",
     "https://im-the-ceo-mcp.imtheceomcp.workers.dev/?token=secret",
     "https://im-the-ceo-mcp.imtheceomcp.workers.dev/#fragment"
