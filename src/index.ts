@@ -132,6 +132,14 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { "allow": "GET, OPTIONS" } });
+    // Same-origin protection for every state-changing dashboard API request.
+    // Cloudflare Access authenticates identity; Origin validation prevents cross-site request forgery.
+    if (request.method === "POST" && url.pathname.startsWith("/api/")) {
+      if (request.headers.get("origin") !== url.origin) return json({ error: "Cross-origin request blocked." }, 403);
+      const declaredLength = Number(request.headers.get("content-length") || 0);
+      if (declaredLength > 32768) return json({ error: "Request body too large." }, 413);
+      if (await request.clone().arrayBuffer().then(body => body.byteLength) > 32768) return json({ error: "Request body too large." }, 413);
+    }
     if (url.pathname === "/healthz" && request.method === "GET") return json({ ok: true, service: "ceo-dashboard-worker" });
     if (url.pathname === "/readyz" && request.method === "GET") {
       try {

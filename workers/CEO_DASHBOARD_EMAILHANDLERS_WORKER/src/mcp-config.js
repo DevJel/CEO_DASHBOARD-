@@ -5,6 +5,8 @@ export async function readMcpBaseUrl(env) {
   const parsed = new URL(raw.trim());
   if (
     parsed.protocol !== "https:" ||
+    parsed.hostname !== "im-the-ceo-mcp.imtheceomcp.workers.dev" ||
+    parsed.port !== "" ||
     parsed.username ||
     parsed.password ||
     parsed.search ||
