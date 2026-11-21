@@ -104,4 +104,4 @@ See `DOCUMENTATION.md`, `MANUAL.md`, `HANDOVER.md`, `AI-INSTRUCTIONS.md` and `do
 
 ## Live deployment audit
 
-The authoritative live infrastructure snapshot is [docs/LIVE-DEPLOYMENT-AUDIT-2026-11-20.md](docs/LIVE-DEPLOYMENT-AUDIT-2026-11-20.md). It supersedes any architecture prose above that implies the Dashboard Worker, Email Handler Turso migration, bridge public endpoint, or cross-account MCP authentication has already been verified. Source code and intended architecture are not proof of a deployed runtime. Do not mark the Dashboard or Email Handler production-ready until the audit release gates pass.
+The latest live infrastructure snapshot is [docs/LIVE-DEPLOYMENT-RECHECK-2026-11-21.md](docs/LIVE-DEPLOYMENT-RECHECK-2026-11-21.md). It supersedes any architecture prose above that implies the Dashboard Worker, Email Handler Turso migration, bridge authentication, or cross-account MCP token parity has already been verified. Source code and intended architecture are not proof of a deployed runtime. Do not mark the Dashboard or Email Handler production-ready until the audit release gates pass.
