@@ -3,6 +3,7 @@ interface SecretBinding { get(): Promise<string>; }
 interface Env {
   MCP_URL: SecretBinding;
   MCP_TOKEN: SecretBinding;
+  EMAIL_REVIEW_PROXY_TOKEN: SecretBinding;
   ACCESS_TEAM_DOMAIN: string;
   ACCESS_AUD: string;
   ADMIN_EMAIL: SecretBinding;
@@ -167,10 +168,12 @@ export default {
       if (!["GET", "POST"].includes(request.method)) return json({ error: "Method not allowed." }, 405);
       const accessAssertion = request.headers.get("cf-access-jwt-assertion");
       if (!accessAssertion) return json({ error: "Cloudflare Access authentication is required." }, 401);
+      const proxyToken = await env.EMAIL_REVIEW_PROXY_TOKEN.get().catch(() => "");
+      if (!proxyToken || proxyToken.length < 32) return json({ error: "Email review proxy authentication is not configured." }, 503);
       try {
         const targetPath = url.pathname.replace(/^\/api\/email-review/, "/api");
         const target = new URL(targetPath + url.search, "https://ceo-dashboard-emailhandlers-worker.jelvan-business-operava.workers.dev");
-        const headers = new Headers({ authorization: "Bearer " + accessAssertion, accept: "application/json" });
+        const headers = new Headers({ authorization: "Bearer " + accessAssertion, "x-operava-email-proxy-token": proxyToken, accept: "application/json" });
         const contentType = request.headers.get("content-type");
         if (contentType) headers.set("content-type", contentType);
         const body = request.method === "GET" ? undefined : await request.arrayBuffer();
