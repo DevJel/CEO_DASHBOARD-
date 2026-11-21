@@ -79,7 +79,7 @@ async function mcpRequest(env: Env, method: string, params?: Record<string, unkn
   const id = crypto.randomUUID();
   const response = await fetch(endpoint, {
     method: "POST", headers: { authorization: `Bearer ${mcpToken}`, "content-type": "application/json", accept: "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id, method, params: params || {} }), redirect: "error", signal: AbortSignal.timeout(10000), redirect: "error", signal: AbortSignal.timeout(10000)
+    body: JSON.stringify({ jsonrpc: "2.0", id, method, params: params || {} }), redirect: "error", signal: AbortSignal.timeout(10000)
   });
   if (!response.ok) throw new Error(`MCP request failed (HTTP ${response.status}).`);
   if (!(response.headers.get("content-type") || "").includes("application/json")) throw new Error("MCP returned an unsupported response format.");
@@ -138,7 +138,8 @@ export default {
       if (request.headers.get("origin") !== url.origin) return json({ error: "Cross-origin request blocked." }, 403);
       const declaredLength = Number(request.headers.get("content-length") || 0);
       if (declaredLength > 32768) return json({ error: "Request body too large." }, 413);
-      if (await request.clone().arrayBuffer().then(body => body.byteLength) > 32768) return json({ error: "Request body too large." }, 413);
+      const bodyBytes = await request.clone().arrayBuffer();
+      if (bodyBytes.byteLength > 32768) return json({ error: "Request body too large." }, 413);
     }
     if (url.pathname === "/healthz" && request.method === "GET") return json({ ok: true, service: "ceo-dashboard-worker" });
     if (url.pathname === "/readyz" && request.method === "GET") {
