@@ -18,7 +18,9 @@ This is a read-only runtime and configuration recheck, with one explicitly recor
 
 The live MCP Core Worker binding EMAIL_HANDLER_TOKEN previously pointed to the target Secret Store entry named MCP_TOKEN. The MCP source configuration expects the dedicated entry named EMAIL_HANDLER_TOKEN.
 
-The binding metadata has now been corrected in the IM THE CEO MCP account:
+The binding metadata has now been corrected in the IM THE CEO MCP account. The Dashboard account's Secret Store inventory was also checked: `EMAIL_REVIEW_PROXY_TOKEN` is **not present** in that store, even though the Dashboard `wrangler.jsonc` declares it. The Operava-side secret exists. The Dashboard-side secret must be provisioned before deployment; no secret value was generated or written during this recheck.
+
+The binding metadata correction:
 
 - Worker: im-the-ceo-mcp
 - Binding: EMAIL_HANDLER_TOKEN
