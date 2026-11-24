@@ -434,19 +434,19 @@ These are target filenames only; no screenshot files are being represented as ex
 
 ## Live deployment status
 
-**Last checked: 2026-11-21.** This is the verified infrastructure state, not an assumption based on source files.
+**Last checked: 2026-11-22.** This is the verified infrastructure state, not an assumption based on source files.
 
 | Component | Verified state |
 |---|---|
 | MCP Core Worker | Deployed; `/healthz` HTTP 200 |
-| MCP Core `/readyz` | HTTP 503; database readiness failure |
+| MCP Core `/readyz` | HTTP 503; Turso database query still fails |
 | MCP Bridge Worker | Deployed with service binding to Core |
-| CEO Dashboard Worker | Not present in target account; public URL returned 404 |
-| CEO Dashboard Access application | Exists; policy currently allows entire Operava domain and has no explicit MFA requirement |
-| Email Handler Worker | Deployed in Operava; health responds, but readiness flags reviewer auth and OTP forwarding as false |
-| Email Handler database | Live D1 binding; source configuration is Turso-backed |
-| Email Handler active queue | Backlog 0 at last inventory |
-| Email Handler DLQ | 3 messages at last inventory |
+| CEO Dashboard Worker | Not present in target account; public `/` and `/healthz` return 404 |
+| CEO Dashboard Access application | Exists; policy still allows entire Operava domain and has no explicit MFA requirement |
+| Email Handler Worker | Health HTTP 200; legacy `/readyz` returns HTTP 200 despite reviewer auth false, OTP forwarding false and `mode=test` (false-positive readiness; treat as not ready) |
+| Email Handler database | Live D1 binding with 2 cases, 5 events and 4 assignments; Turso target tables queried are empty |
+| Email Handler active queue | Backlog 0 |
+| Email Handler DLQ | 3 messages (204 bytes); not replayed |
 | Email review end-to-end | Not verified |
 | SMTP end-to-end delivery | Not verified |
 | Dashboard screenshot | Not captured; no deployed Dashboard runtime |
@@ -454,17 +454,17 @@ These are target filenames only; no screenshot files are being represented as ex
 ### Known release blockers
 
 1. MCP Core database readiness must return HTTP 200.
-2. Live MCP `EMAIL_HANDLER_TOKEN` binding must point to the dedicated target-store `EMAIL_HANDLER_TOKEN` secret; current live alias still points to `MCP_TOKEN`.
+2. Live MCP `EMAIL_HANDLER_TOKEN` binding now points to the dedicated target-store `EMAIL_HANDLER_TOKEN` secret; this binding correction is verified, but token-value parity with the Operava Email Handler is still unverified.
 3. The Operava Email Handler `MCP_TOKEN` and MCP target `EMAIL_HANDLER_TOKEN` must be provisioned as the same restricted high-entropy token and tested with positive and negative requests. Values are write-only; parity cannot be inferred.
 4. CEO Dashboard Worker must be deployed in the IM THE CEO MCP account after Access and credentials are verified.
 5. Access policy must be narrowed to exact CEO identity and MFA/strong authentication.
 6. Email reviewer map and OTP forwarding destination must be configured and validated.
-7. A private `EMAIL_REVIEW_PROXY_TOKEN` must be provisioned consistently in both account-specific stores before the cross-account proxy PR can be deployed.
+7. A private `EMAIL_REVIEW_PROXY_TOKEN` must be provisioned consistently in both account-specific stores before the Dashboard and Email Handler proxy integration can be deployed.
 8. Reconcile/migrate existing D1 cases, assignments, events, approvals, raw-object references and queue/DLQ state before any Turso-backed Email Handler deployment.
 9. Investigate the three DLQ messages without blind replay.
 10. Complete end-to-end email intake → department MCP context → AI evaluation → human approval → timing gate → SES delivery tests.
 
-The detailed infrastructure snapshot is [docs/LIVE-DEPLOYMENT-RECHECK-2026-11-21.md](docs/LIVE-DEPLOYMENT-RECHECK-2026-11-21.md). Source implementation and production readiness are separate statuses.
+The latest infrastructure snapshot is [docs/LIVE-DEPLOYMENT-RECHECK-2026-11-22.md](docs/LIVE-DEPLOYMENT-RECHECK-2026-11-22.md). The earlier [2026-11-21 snapshot](docs/LIVE-DEPLOYMENT-RECHECK-2026-11-21.md) is retained as historical evidence. Source implementation and production readiness are separate statuses.
 
 ## Production release checklist
 
@@ -491,7 +491,8 @@ The detailed infrastructure snapshot is [docs/LIVE-DEPLOYMENT-RECHECK-2026-11-21
 - `docs/CEO-DASHBOARD-UI-REQUIREMENTS.md` — UI behavior and acceptance requirements.
 - `docs/REFERENCE-UI-MCP-MAPPING.md` — module-to-MCP mapping and read/write boundaries.
 - `docs/DATA-ACCESS-MATRIX.md` — data access and role boundaries.
-- `docs/LIVE-DEPLOYMENT-RECHECK-2026-11-21.md` — verified live account inventory and blockers.
+- `docs/LIVE-DEPLOYMENT-RECHECK-2026-11-22.md` — latest verified live account inventory, corrected binding and production blockers.
+- `docs/LIVE-DEPLOYMENT-RECHECK-2026-11-21.md` — prior historical inventory.
 - `workers/CEO_DASHBOARD_EMAILHANDLERS_WORKER/README.md` — email intake, AI, review and SES behavior.
 - `workers/CEO_DASHBOARD_EMAILHANDLERS_WORKER/docs/` — Email Handler API, process, security and operations.
 - [IM THE CEO MCP repository](https://github.com/DevJel/IM_THE_CEO_MCP) — MCP server, Worker transport, database and governance contracts.

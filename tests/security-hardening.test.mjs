@@ -29,11 +29,29 @@ test("Email Handler MCP URL is restricted to the approved CEO MCP HTTPS host", a
   assert.ok(source.includes("parsed.hash"));
 });
 
+test("Dashboard Access JWT and signing-key fetch are bounded and fail closed", async () => {
+  const source = await read("../src/index.ts");
+  assert.ok(source.includes("token.length < 100 || token.length > 8192"));
+  assert.ok(source.includes("Number.isInteger(claims.exp)"));
+  assert.ok(source.includes("claims.email_verified === false"));
+  assert.ok(source.includes('redirect: "error", signal: AbortSignal.timeout(5000)'));
+  assert.ok(source.includes("Array.isArray(jwks.keys)"));
+  assert.ok(source.includes('item.use === "sig"'));
+  assert.ok(source.includes('item.alg === "RS256"'));
+});
+
 test("Dashboard POST APIs enforce same-origin requests and body limits", async () => {
   const source = await read("../src/index.ts");
   assert.ok(source.includes('request.headers.get("origin") !== url.origin'));
   assert.ok(source.includes("declaredLength > 32768"));
   assert.ok(source.includes("request.clone().arrayBuffer().then(body => body.byteLength) > 32768"));
+  assert.ok(source.includes('"allow": "GET, POST, OPTIONS"'));
+});
+
+test("Email Handler readiness fails closed when reviewer, OTP or integrity controls are missing", async () => {
+  const source = await read("../workers/CEO_DASHBOARD_EMAILHANDLERS_WORKER/src/index.js");
+  assert.ok(source.includes("const ready = db && queue && smtp && mcpConfigured && aiConfigured && reviewerAuthConfigured && otpForwardingConfigured && hashPepper && contactEncryptionKey && opsAlertConfigured"));
+  assert.ok(source.includes("mode:\"test\""));
 });
 
 test("Email review proxy requires a private cross-account credential", async () => {
