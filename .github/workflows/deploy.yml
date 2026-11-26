@@ -1,12 +1,6 @@
 name: CEO Dashboard production deployment
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'src/index.ts'
-      - 'wrangler.jsonc'
-      - '.github/workflows/deploy.yml'
   workflow_dispatch:
     inputs:
       confirm_production:
@@ -23,7 +17,7 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.confirm_production == 'DEPLOY')
+    if: github.ref == 'refs/heads/main' && inputs.confirm_production == 'DEPLOY'
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 20
