@@ -1,6 +1,12 @@
 name: CEO Dashboard production deployment
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/index.ts'
+      - 'wrangler.jsonc'
+      - '.github/workflows/deploy.yml'
   workflow_dispatch:
     inputs:
       confirm_production:
