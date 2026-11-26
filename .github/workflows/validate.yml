@@ -22,6 +22,8 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install --no-audit --no-fund
+      - name: CEO MCP live database readiness
+        run: curl --fail --silent --show-error --max-time 10 https://im-the-ceo-mcp.imtheceomcp.workers.dev/readyz
       - name: TypeScript validation
         run: npm run typecheck
       - name: Email handling policy unit tests
