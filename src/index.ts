@@ -173,7 +173,7 @@ export default {
       if (!proxyToken || proxyToken.length < 32) return json({ error: "Email review proxy authentication is not configured." }, 503);
       try {
         const targetPath = url.pathname.replace(/^\/api\/email-review/, "/api");
-        const target = new URL(targetPath + url.search, "https://ceo-dashboard-emailhandlers-worker.jelvan-business-operava.workers.dev");
+        const target = new URL(targetPath + url.search, "https://ceo-dashboard-emailhandlers-worker.imtheceomcp.workers.dev");
         const headers = new Headers({ authorization: "Bearer " + accessAssertion, "x-operava-email-proxy-token": proxyToken, accept: "application/json" });
         const contentType = request.headers.get("content-type");
         if (contentType) headers.set("content-type", contentType);
