@@ -43,7 +43,7 @@
     {
       "binding": "EMAIL_REVIEW_PROXY_TOKEN",
       "store_id": "5ee7e9a0c61143849ce9e226fdd30393",
-      "secret_name": "EMAIL_REVIEW_PROXY_TOKEN"
+      "secret_name": "EMAIL_HANDLER_TOKEN"
     }
   ]
 }
