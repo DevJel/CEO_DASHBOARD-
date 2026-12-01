@@ -45,7 +45,7 @@ flowchart TB
     Q["Cloudflare Queue + DLQ"]
     AI["Workers AI\nredacted evaluation only"]
     R2[("R2 quarantine / documents")]
-    SES["AWS SES SMTP"]
+    SES["CEO-owned outbound email provider"]
     CEO --> ACCESS --> DASH --> AUTH --> MCP --> AUTHZ --> DB
     ROUTE --> EMAIL
     EMAIL --> Q
@@ -286,36 +286,38 @@ The Email Handling screen is a local Dashboard policy module, not the MCP. It pr
 
 The employment-verification assessment is a policy aid, not proof of identity, consent, legal authority or a release approval. Salary and other prohibited personal fields must not be disclosed.
 
-### Dedicated Operava Email Handler Worker
+### Dedicated IM THE CEO Email Handler
 
-The separate Worker owns email intake and delivery for `hello@testing.operavaglobal.com`. The current source implements:
+The CEO Email Handler is a separate Worker deployed in the IM THE CEO MCP Cloudflare account and maintained in the IM_THE_CEO_MCP repository at email-handler/. It does not depend on the Operava Cloudflare account, Operava Email Handler, Operava queues, Operava storage, Operava secrets or Operava GitHub repository.
 
-1. OTP/MFA/password-reset security-message bypass to a restricted forwarding destination.
-2. Unsubscribe suppression without ordinary message-content retention.
-3. Spam/irrelevant marketing rejection.
-4. Ticket/case creation and department routing.
-5. Branded immediate acknowledgement.
-6. Queue-driven AI evaluation and department coordination.
-7. Redacted AI summary, risk and draft generation only.
-8. GM or Auditor executive review, with mandatory HR/Compliance/Finance approvals where required.
-9. CEO escalation when GM is unavailable or an SLA expires.
-10. Draft-hash-bound approvals and delayed SES send.
-11. Thread-aware replies and limited seven-day redacted context.
-12. Encrypted contact profiles and unsigned verifiable PDF documents.
+The legacy source folder workers/CEO_DASHBOARD_EMAILHANDLERS_WORKER in this repository is Operava-specific legacy code. It is not the CEO Email Handler and must not be deployed as part of this CEO system.
 
-Substantive replies must not be sent before five minutes after original receipt and must also wait at least four minutes after approval. The send time is the later of those two conditions.
+#### Dedicated CEO resources
 
-### Email data and providers
+- Worker: im-the-ceo-email-handler.
+- Turso: ceo-dashboard-emailhandlers in Sydney.
+- Queue and DLQ: im-the-ceo-email-queue and im-the-ceo-email-dlq.
+- R2: im-the-ceo-email-raw and im-the-ceo-email-documents.
+- KV: im-the-ceo-email-alerts.
+- Secrets: IM THE CEO MCP account's default_secrets_store.
+- Dashboard proxy: the CEO Dashboard Worker calls the CEO Handler using the CEO-account EMAIL_REVIEW_PROXY_TOKEN and Cloudflare Access assertion.
 
-- Database: Turso is the intended source configuration; the live Worker currently uses D1 and must not be switched without migration/reconciliation.
-- Queue: delayed evaluation/send queue with a dead-letter queue.
-- Storage: R2 raw/quarantine and document buckets.
-- AI: Cloudflare Workers AI; evaluation/draft only.
-- Outbound: Operava AWS SES SMTP credentials from the Operava Secret Store.
-- MCP: restricted department-context request; no CEO private memory access.
-- Email routing: exact test-address rule; existing root catch-all is separate and unchanged.
+#### Implemented service boundary
 
-See [Email Handler README](workers/CEO_DASHBOARD_EMAILHANDLERS_WORKER/README.md) and its `docs/` directory for API, process, privacy and operations details.
+- Liveness and readiness endpoints are separated; readiness fails closed when credentials or database connectivity are missing.
+- Authenticated normalized webhook intake is defined with bounded payload size and provider-message idempotency.
+- Sender hashing and AES-256-GCM contact encryption are implemented in source.
+- Raw message objects are written to the dedicated CEO R2 bucket.
+- Case, receipt, event and department-assignment persistence targets the dedicated CEO Turso schema.
+- CEO-only Access JWT verification and read-only review-queue, case-detail and overview endpoints are implemented.
+- AI is advisory only. No automated substantive reply, approval or external action is enabled.
+- GM, Auditor, WQC and sensitive-department reviewer actions remain fail-closed until their identities and role map are configured.
+
+#### Current activation state
+
+The Worker and isolated Cloudflare resources are deployed/provisioned, but the service is not production-ready. /readyz remains blocked until the database-scoped Turso token, ingress token, sender-hash pepper and contact-encryption key are installed. The queue consumer is intentionally not attached until persistence is ready. The IM THE CEO MCP account currently has no DNS zone, so an independent inbound provider webhook or CEO-owned mail domain must be configured; Operava Email Routing must not be used as a dependency. CEO-owned outbound SMTP credentials and sender-domain verification must also be validated before sending is enabled.
+
+See the [independent CEO Email Handler source and operations guide](https://github.com/DevJel/IM_THE_CEO_MCP/tree/main/email-handler).
 
 ## Security and privacy
 
@@ -434,37 +436,40 @@ These are target filenames only; no screenshot files are being represented as ex
 
 ## Live deployment status
 
-**Last checked: 2026-11-22.** This is the verified infrastructure state, not an assumption based on source files.
+**Last checked: 2026-12-01.** This status separates provisioned infrastructure from runtime readiness.
 
 | Component | Verified state |
 |---|---|
-| MCP Core Worker | Deployed; `/healthz` HTTP 200 |
-| MCP Core `/readyz` | HTTP 503; Turso database query still fails |
-| MCP Bridge Worker | Deployed with service binding to Core |
-| CEO Dashboard Worker | Not present in target account; public `/` and `/healthz` return 404 |
-| CEO Dashboard Access application | Exists; policy still allows entire Operava domain and has no explicit MFA requirement |
-| Email Handler Worker | Health HTTP 200; legacy `/readyz` returns HTTP 200 despite reviewer auth false, OTP forwarding false and `mode=test` (false-positive readiness; treat as not ready) |
-| Email Handler database | Live D1 binding with 2 cases, 5 events and 4 assignments; Turso target tables queried are empty |
-| Email Handler active queue | Backlog 0 |
-| Email Handler DLQ | 3 messages (204 bytes); not replayed |
-| Email review end-to-end | Not verified |
-| SMTP end-to-end delivery | Not verified |
-| Dashboard screenshot | Not captured; no deployed Dashboard runtime |
+| MCP Core Worker | Deployed; prior /healthz HTTP 200 |
+| MCP Core /readyz | Previously HTTP 503; Turso credential/connectivity remains a release gate |
+| MCP Bridge Worker | Deployed in IM THE CEO MCP account |
+| CEO Dashboard Worker | Not deployed yet; source and config exist in this repository |
+| CEO Dashboard Access application | Existing app; access policy still needs exact CEO/GM/WQC identities and MFA/strong-auth verification |
+| CEO Email Handler Worker | Deployed as im-the-ceo-email-handler in IM THE CEO MCP account |
+| CEO Email Handler Cloudflare resources | Dedicated queue, DLQ, two R2 buckets and KV namespace created in IM THE CEO MCP account |
+| CEO Email Handler Turso | Dedicated ceo-dashboard-emailhandlers database exists with schema; runtime token not configured/verified |
+| CEO Email Handler /readyz | Not verified externally; source readiness is expected to fail closed until dedicated secrets are installed |
+| CEO Email Handler queue consumer | Intentionally not attached until Turso and cryptographic secrets pass readiness |
+| CEO inbound email provider/domain | Not configured; IM THE CEO MCP account currently has no DNS zone |
+| CEO outbound SMTP | CEO-account secrets exist but their values, SES account/region and sender identity are not validated; do not assume Operava credentials |
+| Dashboard-to-Handler review flow | Source now targets the independent CEO Handler; end-to-end runtime test is pending |
+| SMTP end-to-end delivery | Not tested |
+| Dashboard screenshots | Not captured; Dashboard Worker is not deployed |
 
 ### Known release blockers
 
-1. MCP Core database readiness must return HTTP 200.
-2. Live MCP `EMAIL_HANDLER_TOKEN` binding now points to the dedicated target-store `EMAIL_HANDLER_TOKEN` secret; this binding correction is verified, but token-value parity with the Operava Email Handler is still unverified.
-3. The Operava Email Handler `MCP_TOKEN` and MCP target `EMAIL_HANDLER_TOKEN` must be provisioned as the same restricted high-entropy token and tested with positive and negative requests. Values are write-only; parity cannot be inferred.
-4. CEO Dashboard Worker must be deployed in the IM THE CEO MCP account after Access and credentials are verified.
-5. Access policy must be narrowed to exact CEO identity and MFA/strong authentication.
-6. Email reviewer map and OTP forwarding destination must be configured and validated.
-7. A private `EMAIL_REVIEW_PROXY_TOKEN` must be provisioned consistently in both account-specific stores before the Dashboard and Email Handler proxy integration can be deployed.
-8. Reconcile/migrate existing D1 cases, assignments, events, approvals, raw-object references and queue/DLQ state before any Turso-backed Email Handler deployment.
-9. Investigate the three DLQ messages without blind replay.
-10. Complete end-to-end email intake → department MCP context → AI evaluation → human approval → timing gate → SES delivery tests.
+1. Provision and validate a database-scoped read/write Turso token for ceo-dashboard-emailhandlers only. Do not reuse the CEO Dashboard database token or any Operava token.
+2. Create dedicated CEO Email Handler secrets in the IM THE CEO MCP Secrets Store: CEO_EMAIL_TURSO_AUTH_TOKEN, CEO_EMAIL_INGRESS_TOKEN, CEO_EMAIL_HASH_PEPPER and CEO_EMAIL_CONTACT_ENCRYPTION_KEY. Do not copy Operava secret values.
+3. Bind those secrets to the CEO Email Handler and verify /readyz returns HTTP 200.
+4. Attach the CEO email queue consumer to im-the-ceo-email-handler with im-the-ceo-email-dlq, retries and bounded concurrency only after readiness passes.
+5. Configure an independent inbound provider webhook or a CEO-owned domain/mail-routing setup in the IM THE CEO MCP account. Do not route Operava mail or use the Operava Email Handler as a bridge.
+6. Configure the CEO reviewer map for GM, Auditor, WQC and required department approvers; require valid Access JWT, exact role identity and least privilege.
+7. Validate a CEO-owned SES account, sender identity, SMTP credentials, bounce/complaint handling and reply policy before enabling outbound delivery.
+8. Deploy the CEO Dashboard Worker in the IM THE CEO MCP account after Access policy and secrets are verified.
+9. Run positive and negative tests for authentication, idempotency, encryption, department isolation, approvals, timing gates, queue retry/DLQ, privacy and no-send-before-approval.
+10. Confirm MCP Core /readyz and Dashboard /api/readiness both return ready before declaring the full system production-ready.
 
-The latest infrastructure snapshot is [docs/LIVE-DEPLOYMENT-RECHECK-2026-11-22.md](docs/LIVE-DEPLOYMENT-RECHECK-2026-11-22.md). The earlier [2026-11-21 snapshot](docs/LIVE-DEPLOYMENT-RECHECK-2026-11-21.md) is retained as historical evidence. Source implementation and production readiness are separate statuses.
+The historical Operava Email Handler snapshots in this repository describe that separate Operava service only. They are not evidence of the new CEO Email Handler's readiness and must not be used to justify cross-account dependencies.
 
 ## Production release checklist
 
