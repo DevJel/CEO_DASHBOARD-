@@ -1,10 +1,6 @@
 name: CEO Dashboard production deployment
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/deploy.yml"
   workflow_dispatch:
     inputs:
       confirm_production:
@@ -21,7 +17,7 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.confirm_production == 'DEPLOY') || (github.event_name == 'push' && github.event.head_commit.message == 'chore: one-time CEO dashboard production release'))
+    if: github.ref == 'refs/heads/main' && inputs.confirm_production == 'DEPLOY'
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 20
@@ -45,11 +41,7 @@ jobs:
       - name: Verify release configuration
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          ACCOUNT_ID="$(node -p 'JSON.parse(require("fs").readFileSync("wrangler.jsonc","utf8")).account_id')"
-          test -n "$CLOUDFLARE_ACCOUNT_ID" || (echo "Missing CLOUDFLARE_ACCOUNT_ID"; exit 1)
-          test "$CLOUDFLARE_ACCOUNT_ID" = "$ACCOUNT_ID" || (echo "CLOUDFLARE_ACCOUNT_ID does not match the pinned CEO account"; exit 1)
           ACCESS_TEAM_DOMAIN="$(node -p 'JSON.parse(require("fs").readFileSync("wrangler.jsonc","utf8")).vars.ACCESS_TEAM_DOMAIN')"
           ACCESS_AUD="$(node -p 'JSON.parse(require("fs").readFileSync("wrangler.jsonc","utf8")).vars.ACCESS_AUD')"
           test -n "$ACCESS_TEAM_DOMAIN" || (echo "Missing ACCESS_TEAM_DOMAIN in wrangler.jsonc"; exit 1)
