@@ -30,3 +30,21 @@ jobs:
         run: npx wrangler deploy --dry-run --outdir=dist
       - name: Email handler Worker dry-run bundle
         run: npx wrangler deploy --dry-run --outdir=dist-email --config workers/CEO_DASHBOARD_EMAILHANDLERS_WORKER/wrangler.jsonc
+
+      - name: Probe CEO MCP readiness (non-mutating)
+        shell: bash
+        run: |
+          status="$(curl --silent --show-error --output /tmp/ceo-mcp-ready.json --write-out '%{http_code}' https://im-the-ceo-mcp.imtheceomcp.workers.dev/readyz || true)"
+          echo "CEO MCP /readyz HTTP status: $status"
+          cat /tmp/ceo-mcp-ready.json || true
+          if [ "$status" != "200" ]; then
+            echo "::warning::CEO MCP is not ready; do not publish the dashboard until its protected readiness gate passes."
+          fi
+
+      - name: Upload compiled CEO Dashboard Worker bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: ceo-dashboard-worker-dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 2
