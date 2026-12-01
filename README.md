@@ -1,5 +1,7 @@
 # CEO Command — Executive Center
 
+> **Architecture & release map:** see [REPOSITORY-ARCHITECTURE-AND-RELEASE-STATUS.md](docs/REPOSITORY-ARCHITECTURE-AND-RELEASE-STATUS.md) for folder ownership, canonical service boundaries, agent flow and verified release blockers.
+
 **Repository:** `DevJel/CEO_DASHBOARD-`  
 **Backend:** [`DevJel/IM_THE_CEO_MCP`](https://github.com/DevJel/IM_THE_CEO_MCP)  
 **Email service:** [`DevJel/IM_THE_CEO_MCP/email-handler/`](https://github.com/DevJel/IM_THE_CEO_MCP/tree/main/email-handler)  
