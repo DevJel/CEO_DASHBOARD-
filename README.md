@@ -507,3 +507,8 @@ The historical Operava Email Handler snapshots in this repository describe that 
 ---
 
 **Proprietary — Operava / IM THE CEO MCP. Internal use.**
+
+
+## Email review handover
+
+See [CEO Dashboard Email Review and Response Integration](docs/EMAIL-REVIEW-AND-RESPONSE-INTEGRATION.md) for the protected proxy contract, unified text/HTML/PDF response process, attachment handling, agent governance and release gates.
