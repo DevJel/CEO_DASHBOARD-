@@ -2,7 +2,7 @@
 
 **Repository:** `DevJel/CEO_DASHBOARD-`  
 **Backend:** [`DevJel/IM_THE_CEO_MCP`](https://github.com/DevJel/IM_THE_CEO_MCP)  
-**Email service:** `workers/CEO_DASHBOARD_EMAILHANDLERS_WORKER/`  
+**Email service:** [`DevJel/IM_THE_CEO_MCP/email-handler/`](https://github.com/DevJel/IM_THE_CEO_MCP/tree/main/email-handler)  
 **Product status:** source and UI implemented in part; live Dashboard Worker is not deployed. See [Live deployment status](#live-deployment-status).
 
 CEO Command is a private executive workspace for reviewing verified organizational information, reports, governance, decisions, department routing, email-review cases and CEO-private records. The Dashboard is a presentation/client layer. The MCP owns authoritative executive data, permissions, report-review integrity, private memory and audit history.
@@ -113,9 +113,9 @@ flowchart TD
 | CEO Dashboard Worker (target) | IM THE CEO MCP | `c4fb0f1a45448747477cfc2749ab22ab` | Private executive UI/API |
 | MCP Core Worker | IM THE CEO MCP | `c4fb0f1a45448747477cfc2749ab22ab` | Authoritative governance and data API |
 | MCP Bridge Worker | IM THE CEO MCP | `c4fb0f1a45448747477cfc2749ab22ab` | Service-bound bridge to MCP Core |
-| Email Handler Worker | Jelvan - Business - Operava | `d33b1b4666f334f763903c86728a3e74` | Operava domain email intake and reply service |
+| CEO Email Handler Worker | IM THE CEO MCP | `c4fb0f1a45448747477cfc2749ab22ab` | Independent CEO email intake and review service |
 
-The Email Handler remains in the Operava account because `operavaglobal.com` Email Routing is owned there. It must not be moved as an ordinary Dashboard deployment.
+The CEO Email Handler is deployed independently in the IM THE CEO MCP account and maintained in the IM_THE_CEO_MCP repository. It has its own Turso database, queues, R2 buckets, KV namespace and account-scoped secrets. The legacy Operava handler source under workers/CEO_DASHBOARD_EMAILHANDLERS_WORKER is not the CEO handler and is not a runtime dependency. Do not deploy it as part of this CEO release.
 
 ### Account-scoped credentials
 
