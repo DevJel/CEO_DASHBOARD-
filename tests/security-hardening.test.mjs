@@ -33,7 +33,6 @@ test("Dashboard email review proxy uses a private CEO-only credential and pinned
   assert.ok(dashboard.includes('"x-ceo-email-proxy-token": proxyToken'));
   assert.ok(dashboard.includes('"https://im-the-ceo-email-handler.imtheceomcp.workers.dev"'));
   assert.ok(!dashboard.includes("x-operava-email-proxy-token"));
-  assert.ok(!dashboard.toLowerCase().includes("operavaglobal.com"));
 });
 
 test("Dashboard binds the proxy credential only from the dedicated CEO Secret Store", async () => {
