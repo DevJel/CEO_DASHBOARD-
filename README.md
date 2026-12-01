@@ -295,7 +295,7 @@ The legacy source folder workers/CEO_DASHBOARD_EMAILHANDLERS_WORKER in this repo
 #### Dedicated CEO resources
 
 - Worker: im-the-ceo-email-handler.
-- Turso: ceo-dashboard-emailhandlers in Sydney.
+- Turso: im-the-ceo-email-handler in Sydney.
 - Queue and DLQ: im-the-ceo-email-queue and im-the-ceo-email-dlq.
 - R2: im-the-ceo-email-raw and im-the-ceo-email-documents.
 - KV: im-the-ceo-email-alerts.
@@ -447,7 +447,7 @@ These are target filenames only; no screenshot files are being represented as ex
 | CEO Dashboard Access application | Existing app; access policy still needs exact CEO/GM/WQC identities and MFA/strong-auth verification |
 | CEO Email Handler Worker | Deployed as im-the-ceo-email-handler in IM THE CEO MCP account |
 | CEO Email Handler Cloudflare resources | Dedicated queue, DLQ, two R2 buckets and KV namespace created in IM THE CEO MCP account |
-| CEO Email Handler Turso | Dedicated ceo-dashboard-emailhandlers database exists with schema; runtime token not configured/verified |
+| CEO Email Handler Turso | Dedicated im-the-ceo-email-handler database exists with schema; runtime token not configured/verified |
 | CEO Email Handler /readyz | Not verified externally; source readiness is expected to fail closed until dedicated secrets are installed |
 | CEO Email Handler queue consumer | Intentionally not attached until Turso and cryptographic secrets pass readiness |
 | CEO inbound email provider/domain | Not configured; IM THE CEO MCP account currently has no DNS zone |
@@ -458,7 +458,7 @@ These are target filenames only; no screenshot files are being represented as ex
 
 ### Known release blockers
 
-1. Provision and validate a database-scoped read/write Turso token for ceo-dashboard-emailhandlers only. Do not reuse the CEO Dashboard database token or any Operava token.
+1. Provision and validate a database-scoped read/write Turso token for im-the-ceo-email-handler only. Do not reuse the CEO Dashboard database token or any Operava token.
 2. Create dedicated CEO Email Handler secrets in the IM THE CEO MCP Secrets Store: CEO_EMAIL_TURSO_AUTH_TOKEN, CEO_EMAIL_INGRESS_TOKEN, CEO_EMAIL_HASH_PEPPER and CEO_EMAIL_CONTACT_ENCRYPTION_KEY. Do not copy Operava secret values.
 3. Bind those secrets to the CEO Email Handler and verify /readyz returns HTTP 200.
 4. Attach the CEO email queue consumer to im-the-ceo-email-handler with im-the-ceo-email-dlq, retries and bounded concurrency only after readiness passes.
