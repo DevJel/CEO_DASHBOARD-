@@ -1,57 +1,58 @@
-# Email Review Proxy Authentication — Security Gate
+# CEO Email Review Proxy Authentication — Security Gate
 
 ## Purpose
 
-The CEO Dashboard Worker proxies authenticated email-review requests to the Operava Email Handler Worker. The Email Handler must not accept a Cloudflare Access assertion by itself because the same assertion is intended for the CEO Dashboard Access application and could be replayed if obtained.
+The CEO Dashboard Worker proxies email-review requests only to the independent IM THE CEO Email Handler Worker:
 
-Every `/api/*` review request must therefore present both:
+- Dashboard Worker: ceo-dashboard (IM THE CEO MCP Cloudflare account)
+- Email Handler Worker: im-the-ceo-email-handler (same Cloudflare account)
+- Email Handler source: DevJel/IM_THE_CEO_MCP/email-handler/
 
-1. A valid Cloudflare Access JWT, checked for signature, issuer, audience, expiry and mapped reviewer role.
-2. A private server-to-server credential in the `x-operava-email-proxy-token` header. The Dashboard Worker adds this header from its Secrets Store binding. The browser must never receive this credential.
+The CEO Email Handler is not the Operava Email Handler. Do not configure or reuse the Operava Cloudflare account, Operava Secret Store, Operava queues, Operava R2, Operava D1, Operava SMTP credentials or Operava GitHub source as dependencies.
 
-The Email Handler compares the supplied and stored credentials using SHA-256 digests and a constant-time byte comparison.
+Every Dashboard-to-Handler review request must present both:
+1. A valid Cloudflare Access JWT, independently verified by the Handler for signature, issuer, audience, expiry and CEO identity.
+2. The private server-to-server credential in the x-ceo-email-proxy-token header. The Dashboard Worker adds it from its Secrets Store binding. The browser must never receive this credential.
 
-## Required Secret Store provisioning
+The Handler compares the supplied and stored credentials using a constant-time comparison. The Handler currently authorizes CEO identity for read-only review endpoints. GM, Auditor, WQC and department reviewer actions remain fail-closed until a dedicated reviewer map and exact identities are configured.
 
-Use the exact same newly generated random value in both account-specific stores. The existing Operava-side secret is write-only, so its value cannot be compared with the CEO account copy. Rotate it rather than assuming parity.
+## Secret Store
 
-Generate a fresh 256-bit URL-safe value in a trusted local password manager or secure terminal. For example:
-
-```sh
-openssl rand -base64 32 | tr '+/' '-_' | tr -d '='
-```
-
-Do not paste the value into GitHub, source code, tickets, logs, email or ChatGPT.
-
-Create or replace the secret named `EMAIL_REVIEW_PROXY_TOKEN` with that exact same value in:
+The CEO account's default_secrets_store is the only store used for this proxy credential.
 
 | Worker | Cloudflare account | Secret Store |
 |---|---|---|
-| `ceo-dashboard` | IM THE CEO MCP | `5ee7e9a0c61143849ce9e226fdd30393` |
-| `ceo-dashboard-emailhandlers-worker` | Jelvan - Business - Operava | `d788b8e2a7124ed4983520b7cf9c8357` |
+| ceo-dashboard | IM THE CEO MCP | 5ee7e9a0c61143849ce9e226fdd30393 |
+| im-the-ceo-email-handler | IM THE CEO MCP | 5ee7e9a0c61143849ce9e226fdd30393 |
 
-Set the service scope to Workers. Keep the credential at least 32 characters. Do not reuse `MCP_TOKEN`, `CEO_DASHBOARD_CLIENT_TOKEN`, SMTP credentials or any other secret.
+The CEO account already has an active EMAIL_REVIEW_PROXY_TOKEN secret. Both Workers bind to that same account-scoped secret. Its value is write-only and is never displayed or committed.
 
-## Deployment gates
+Do not copy the token into the Operava account. Do not reuse MCP_TOKEN, CEO_DASHBOARD_CLIENT_TOKEN, SMTP credentials or other secrets.
 
-Do not deploy this change until all of the following are true:
+## Deployment and acceptance gates
 
-- Both Secret Store entries exist and have been set to the same newly generated value.
-- The Dashboard and Email Handler Wrangler configs bind the local account's secret to `EMAIL_REVIEW_PROXY_TOKEN`.
-- The Dashboard Worker is deployed in the IM THE CEO MCP account.
-- The Email Handler deployment plan preserves the live D1 case/event/approval data and queue/DLQ state. The current live Worker is D1-backed while the repository source/config is Turso-backed; do not deploy a database cutover as part of this security change.
-- A controlled test proves: missing proxy header is rejected; incorrect proxy header is rejected; correct proxy header plus valid Access JWT and authorized reviewer role succeeds.
-- A reviewer with no mapped role is rejected, even with a valid Access JWT.
-- No test sends an email, approves a case or replays a queue message.
+- Dashboard and Handler are deployed in the IM THE CEO MCP account.
+- Dashboard sends x-ceo-email-proxy-token and the Cloudflare Access assertion.
+- Handler verifies the Access assertion and exact CEO identity.
+- Missing or incorrect proxy token is rejected.
+- Missing, invalid, expired, wrong-issuer or wrong-audience Access JWT is rejected.
+- GM, Auditor, WQC and department actions remain blocked until role mapping is configured.
+- No email is sent and no approval is recorded by the read-only endpoints.
+- Handler /readyz must return HTTP 200 before the queue consumer is attached.
+- The independent CEO Turso token, ingress token, sender-hash pepper and contact-encryption key must be configured before production intake.
+- No Operava handler, mailbox, domain, queue, database, secret or GitHub source is part of this acceptance path.
 
-## Current inventory note (2026-11-21)
+## Current status (2026-12-01)
 
-The Operava Secret Store lists an active `EMAIL_REVIEW_PROXY_TOKEN` by name. The IM THE CEO MCP Secret Store did not list that secret at the last read-only inventory. Because values are write-only, the existing Operava value cannot be read or safely compared. Rotate both entries to one new shared value before deployment.
+The CEO Email Handler Worker is deployed and its dedicated queue, DLQ, R2 buckets and KV namespace are provisioned in the IM THE CEO MCP account. The Dashboard source now targets this Worker and uses the CEO-specific proxy header.
+
+The Handler is not production-ready: its /readyz gate remains blocked until the dedicated database and cryptographic/ingress secrets are installed. The queue consumer is intentionally not attached. The CEO account has no DNS zone, so an independent inbound provider webhook or CEO-owned domain must be configured. The Dashboard Worker itself is not yet deployed, and end-to-end proxy tests have not run.
 
 ## Related security controls
 
-- CEO Dashboard POST APIs enforce same-origin requests and a 32 KiB request-body ceiling.
-- Reviewer JWT validation checks the Cloudflare Access issuer, audience, RS256 signature, key usage, subject and expiry.
-- Email Handler MCP URL validation permits only the approved CEO MCP HTTPS hostname.
-- CEO Dashboard API access still requires exact identity matching against the write-only `ADMIN_EMAIL` secret.
-- Cloudflare Access currently allows the Operava email domain at the edge; the Worker-level CEO identity and reviewer-role checks remain mandatory. Narrow the edge policy to exact authorized identities after confirming the CEO and reviewer email addresses.
+- Dashboard POST APIs enforce same-origin requests and bounded request bodies.
+- Dashboard verifies Cloudflare Access JWTs and exact CEO identity.
+- Handler independently verifies Access JWT signature, issuer, audience, expiry and exact CEO identity.
+- MCP endpoint validation is pinned to the approved HTTPS hostname and /mcp path.
+- Credentials are retrieved server-side from the CEO account Secrets Store and never exposed to browser JavaScript.
+- Consequential email actions require role-specific review and explicit human approval; they are not enabled by the read-only Handler API.
