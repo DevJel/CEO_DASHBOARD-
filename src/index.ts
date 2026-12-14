@@ -155,23 +155,35 @@ export default {
       } catch { return json({ ok: false, service: "ceo-dashboard-worker", mcp: "unavailable" }, 503); }
     }
     if (url.pathname === "/" && request.method === "GET") {
-      const nonceBytes = crypto.getRandomValues(new Uint8Array(18));
-      const nonce = btoa(String.fromCharCode(...nonceBytes));
-      const page = html.replace("<style>", `<style nonce="${nonce}">`).replace("<script>", `<script nonce="${nonce}">`);
-      return new Response(page, { headers: {
-        "content-type": "text/html; charset=utf-8", "cache-control": "no-store",
-        "content-security-policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'; font-src 'self'`,
-        "referrer-policy": "no-referrer", "x-frame-options": "DENY", "x-content-type-options": "nosniff",
-        "permissions-policy": "camera=(), microphone=(), geolocation=()", "cross-origin-opener-policy": "same-origin"
-      } });
+      try {
+        await verifyAccess(request, env);
+        const nonceBytes = crypto.getRandomValues(new Uint8Array(18));
+        const nonce = btoa(String.fromCharCode(...nonceBytes));
+        const page = html.replace("<style>", `<style nonce="${nonce}">`).replace("<script>", `<script nonce="${nonce}">`);
+        return new Response(page, { headers: {
+          "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store",
+          "content-security-policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; img-src 'self' data:; frame-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'; font-src 'self'`,
+          "referrer-policy": "no-referrer", "x-frame-options": "DENY", "x-content-type-options": "nosniff",
+          "permissions-policy": "camera=(), microphone=(), geolocation=()", "cross-origin-opener-policy": "same-origin"
+        } });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Cloudflare Access authentication is required.";
+        return json({ error: message }, message.includes("authentication is required") ? 401 : 403);
+      }
     }
     if (url.pathname.startsWith("/api/email-review/")) {
       if (!["GET", "POST"].includes(request.method)) return json({ error: "Method not allowed." }, 405);
       const accessAssertion = request.headers.get("cf-access-jwt-assertion");
       if (!accessAssertion) return json({ error: "Cloudflare Access authentication is required." }, 401);
-      const proxyToken = await env.EMAIL_REVIEW_PROXY_TOKEN.get().catch(() => "");
-      if (!proxyToken || proxyToken.length < 32) return json({ error: "Email review proxy authentication is not configured." }, 503);
       try {
+        await verifyAccess(request, env);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Access assertion is invalid.";
+        return json({ error: message }, message.includes("authentication is required") ? 401 : 403);
+      }
+      try {
+        const proxyToken = await env.EMAIL_REVIEW_PROXY_TOKEN.get().catch(() => "");
+        if (!proxyToken || proxyToken.length < 32) return json({ error: "Email review proxy authentication is not configured." }, 503);
         const targetPath = url.pathname.replace(/^\/api\/email-review/, "/api");
         const target = new URL(targetPath + url.search, "https://im-the-ceo-email-handler.imtheceomcp.workers.dev");
         const headers = new Headers({ authorization: "Bearer " + accessAssertion, "x-ceo-email-proxy-token": proxyToken, accept: "application/json" });

@@ -32,7 +32,17 @@ test("Dashboard email review proxy uses a private CEO-only credential and pinned
   assert.ok(dashboard.includes("EMAIL_REVIEW_PROXY_TOKEN.get()"));
   assert.ok(dashboard.includes('"x-ceo-email-proxy-token": proxyToken'));
   assert.ok(dashboard.includes('"https://im-the-ceo-email-handler.imtheceomcp.workers.dev"'));
+  assert.ok(dashboard.includes("await verifyAccess(request, env)"));
   assert.ok(!dashboard.includes("x-operava-email-proxy-token"));
+});
+
+test("Dashboard HTML and email review routes fail closed before forwarding", async () => {
+  const dashboard = await read("../src/index.ts");
+  assert.ok(dashboard.includes('if (url.pathname === "/" && request.method === "GET")'));
+  assert.ok(dashboard.includes('"cache-control": "private, no-store"'));
+  assert.ok(dashboard.includes("frame-src 'self'"));
+  assert.ok(dashboard.includes('if (!accessAssertion)'));
+  assert.ok(dashboard.includes('return json({ error: message }, message.includes("authentication is required") ? 401 : 403);'));
 });
 
 test("Dashboard binds the proxy credential only from the dedicated CEO Secret Store", async () => {
@@ -40,4 +50,14 @@ test("Dashboard binds the proxy credential only from the dedicated CEO Secret St
   const binding = (dashboard.secrets_store_secrets || []).find(item => item.binding === "EMAIL_REVIEW_PROXY_TOKEN");
   assert.equal(binding?.store_id, "5ee7e9a0c61143849ce9e226fdd30393");
   assert.equal(binding?.secret_name, "EMAIL_REVIEW_PROXY_TOKEN");
+});
+
+test("Dashboard observability does not persist sensitive request or trace data", async () => {
+  const dashboard = JSON.parse(await read("../wrangler.jsonc"));
+  assert.equal(dashboard.observability?.redact_query_string, true);
+  assert.equal(dashboard.observability?.logs?.enabled, false);
+  assert.equal(dashboard.observability?.logs?.invocation_logs, false);
+  assert.equal(dashboard.observability?.logs?.persist, false);
+  assert.equal(dashboard.observability?.traces?.enabled, false);
+  assert.equal(dashboard.observability?.traces?.persist, false);
 });
