@@ -1,10 +1,12 @@
 # CEO Command — Executive Center
 
+> **Flagship engineering case study:** [CEO Command — Building a Governed AI-Native Operating Platform](CEO%20Command%20-%20Engineering%20Case%20Study.md). This is the primary technical case study for the product, covering architecture, MCP governance, role boundaries, report review, email workflows, data, security, evaluation, failure handling, production status and next steps.
+>
 > **Architecture & release map:** see [REPOSITORY-ARCHITECTURE-AND-RELEASE-STATUS.md](docs/REPOSITORY-ARCHITECTURE-AND-RELEASE-STATUS.md) for folder ownership, canonical service boundaries, agent flow and verified release blockers.
 
-**Repository:** `DevJel/CEO_DASHBOARD-`  
-**Backend:** [`DevJel/IM_THE_CEO_MCP`](https://github.com/DevJel/IM_THE_CEO_MCP)  
-**Email service:** [`DevJel/IM_THE_CEO_MCP/email-handler/`](https://github.com/DevJel/IM_THE_CEO_MCP/tree/main/email-handler)  
+**Repository:** \`DevJel/CEO_DASHBOARD-\`  
+**Backend:** [\`DevJel/IM_THE_CEO_MCP\`](https://github.com/DevJel/IM_THE_CEO_MCP)  
+**Email service:** [\`DevJel/IM_THE_CEO_MCP/email-handler/\`](https://github.com/DevJel/IM_THE_CEO_MCP/tree/main/email-handler)  
 **Product status:** source and UI implemented in part; live Dashboard Worker is not deployed. See [Live deployment status](#live-deployment-status).
 
 CEO Command is a private executive workspace for reviewing verified organizational information, reports, governance, decisions, department routing, email-review cases and CEO-private records. The Dashboard is a presentation/client layer. The MCP owns authoritative executive data, permissions, report-review integrity, private memory and audit history.
@@ -15,6 +17,7 @@ CEO Command is a private executive workspace for reviewing verified organization
 
 ## Contents
 
+- [Flagship engineering case study](CEO%20Command%20-%20Engineering%20Case%20Study.md)
 - [Architecture](#architecture)
 - [Cloudflare account placement](#cloudflare-account-placement)
 - [Dashboard features](#dashboard-features)
@@ -33,19 +36,19 @@ CEO Command is a private executive workspace for reviewing verified organization
 
 ### Intended service architecture
 
-```mermaid
+\`\`\`mermaid
 flowchart TB
     CEO["CEO browser"]
-    ACCESS["Cloudflare Access\nIdentity + MFA policy"]
-    DASH["CEO Dashboard Worker\nceo-dashboard"]
-    AUTH["Dashboard security layer\nJWT verification + ADMIN_EMAIL"]
-    MCP["IM THE CEO MCP Worker\nim-the-ceo-mcp"]
-    AUTHZ["MCP authentication\nservice identity + role scope"]
-    DB[("Turso executive database\nSydney region")]
-    EMAIL["IM THE CEO Email Handler Worker\nim-the-ceo-email-handler"]
-    ROUTE["Independent inbound provider webhook\nCEO-owned mailbox/domain"]
+    ACCESS["Cloudflare Access\\nIdentity + MFA policy"]
+    DASH["CEO Dashboard Worker\\nceo-dashboard"]
+    AUTH["Dashboard security layer\\nJWT verification + ADMIN_EMAIL"]
+    MCP["IM THE CEO MCP Worker\\nim-the-ceo-mcp"]
+    AUTHZ["MCP authentication\\nservice identity + role scope"]
+    DB[("Turso executive database\\nSydney region")]
+    EMAIL["IM THE CEO Email Handler Worker\\nim-the-ceo-email-handler"]
+    ROUTE["Independent inbound provider webhook\\nCEO-owned mailbox/domain"]
     Q["Cloudflare Queue + DLQ"]
-    AI["Workers AI\nredacted evaluation only"]
+    AI["Workers AI\\nredacted evaluation only"]
     R2[("R2 quarantine / documents")]
     SES["CEO-owned outbound email provider"]
     CEO --> ACCESS --> DASH --> AUTH --> MCP --> AUTHZ --> DB
@@ -56,11 +59,11 @@ flowchart TB
     EMAIL --> MCP
     EMAIL --> SES
     DASH -. "authenticated review proxy" .-> EMAIL
-```
+\`\`\`
 
 ### Report review and publication gate
 
-```mermaid
+\`\`\`mermaid
 flowchart TD
     SUBMIT["Report submitted with immutable version + SHA-256 hash"]
     GM["General Manager review"]
@@ -74,11 +77,11 @@ flowchart TD
     WQC --> MATCH
     MATCH -->|Yes| RELEASE
     MATCH -->|No / missing / mismatch| HOLD
-```
+\`\`\`
 
 ### Email intake, AI review and controlled reply
 
-```mermaid
+\`\`\`mermaid
 flowchart TD
     IN["Email Routing: test inbox"]
     FILTER{"OTP, unsubscribe, spam or business email?"}
@@ -104,7 +107,7 @@ flowchart TD
     DEPT -->|Yes| DEPTAPP --> TIMER
     DEPT -->|No| TIMER
     TIMER --> SEND
-```
+\`\`\`
 
 **Important boundary:** these diagrams describe intended design and code-level workflow. They do not claim every connection is currently deployed or passing. The live deployment section records verified gaps.
 
@@ -112,10 +115,10 @@ flowchart TD
 
 | Service | Cloudflare account | Account ID | Role |
 |---|---|---|---|
-| CEO Dashboard Worker (target) | IM THE CEO MCP | `c4fb0f1a45448747477cfc2749ab22ab` | Private executive UI/API |
-| MCP Core Worker | IM THE CEO MCP | `c4fb0f1a45448747477cfc2749ab22ab` | Authoritative governance and data API |
-| MCP Bridge Worker | IM THE CEO MCP | `c4fb0f1a45448747477cfc2749ab22ab` | Service-bound bridge to MCP Core |
-| CEO Email Handler Worker | IM THE CEO MCP | `c4fb0f1a45448747477cfc2749ab22ab` | Independent CEO email intake and review service |
+| CEO Dashboard Worker (target) | IM THE CEO MCP | \`c4fb0f1a45448747477cfc2749ab22ab\` | Private executive UI/API |
+| MCP Core Worker | IM THE CEO MCP | \`c4fb0f1a45448747477cfc2749ab22ab\` | Authoritative governance and data API |
+| MCP Bridge Worker | IM THE CEO MCP | \`c4fb0f1a45448747477cfc2749ab22ab\` | Service-bound bridge to MCP Core |
+| CEO Email Handler Worker | IM THE CEO MCP | \`c4fb0f1a45448747477cfc2749ab22ab\` | Independent CEO email intake and review service |
 
 The CEO Email Handler is deployed independently in the IM THE CEO MCP account and maintained in the IM_THE_CEO_MCP repository. It has its own Turso database, queues, R2 buckets, KV namespace and account-scoped secrets. The legacy Operava handler source under workers/CEO_DASHBOARD_EMAILHANDLERS_WORKER is not the CEO handler and is not a runtime dependency. Do not deploy it as part of this CEO release.
 
@@ -125,18 +128,18 @@ Secrets are write-only and must be provisioned in the appropriate account's Clou
 
 | Runtime binding | Secret name | Purpose |
 |---|---|---|
-| Dashboard `MCP_URL` | `CEO_MCP_URL` | Approved HTTPS MCP endpoint |
-| Dashboard `MCP_TOKEN` | `CEO_DASHBOARD_CLIENT_TOKEN` | Least-privileged Dashboard identity |
-| Dashboard `ADMIN_EMAIL` | `ADMIN_EMAIL` | Exact CEO email allowlist |
-| MCP `EMAIL_HANDLER_TOKEN` | `EMAIL_HANDLER_TOKEN` | Restricted Email Handler identity |
-| Email Handler `MCP_TOKEN` | `MCP_TOKEN` | Restricted outbound MCP credential; parity must be tested |
-| Email Handler SMTP bindings | `SES_SMTP_HOST`, `SES_SMTP_PORT`, `SES_SMTP_REGION`, `SES_SMTP_USERNAME`, `SES_SMTP_PASSWORD` | AWS SES SMTP delivery |
+| Dashboard \`MCP_URL\` | \`CEO_MCP_URL\` | Approved HTTPS MCP endpoint |
+| Dashboard \`MCP_TOKEN\` | \`CEO_DASHBOARD_CLIENT_TOKEN\` | Least-privileged Dashboard identity |
+| Dashboard \`ADMIN_EMAIL\` | \`ADMIN_EMAIL\` | Exact CEO email allowlist |
+| MCP \`EMAIL_HANDLER_TOKEN\` | \`EMAIL_HANDLER_TOKEN\` | Restricted Email Handler identity |
+| Email Handler \`MCP_TOKEN\` | \`MCP_TOKEN\` | Restricted outbound MCP credential; parity must be tested |
+| Email Handler SMTP bindings | \`SES_SMTP_HOST\`, \`SES_SMTP_PORT\`, \`SES_SMTP_REGION\`, \`SES_SMTP_USERNAME\`, \`SES_SMTP_PASSWORD\` | AWS SES SMTP delivery |
 
 The intended Dashboard MCP URL is:
 
-`https://im-the-ceo-mcp.imtheceomcp.workers.dev/mcp`
+\`https://im-the-ceo-mcp.imtheceomcp.workers.dev/mcp\`
 
-The Dashboard source pins the HTTPS host and `/mcp` path. The browser never receives MCP or database credentials.
+The Dashboard source pins the HTTPS host and \`/mcp\` path. The browser never receives MCP or database credentials.
 
 ## Dashboard features
 
@@ -209,22 +212,22 @@ The MCP is the authoritative service for:
 
 | Resource URI | Access / purpose |
 |---|---|
-| `mcp://ceo/dashboard` | CEO-only bounded executive overview |
-| `mcp://ceo/private-memory` | CEO-only private memory; never part of department context |
-| `mcp://reports/approved` | Reports approved by GM and WQC for the same version/hash |
-| `mcp://reports/pending` | Pending report metadata |
-| `mcp://learning/approved` | Approved organizational lessons |
-| `mcp://audit/recent` | CEO-only recent audit events |
-| `mcp://organization/departments` | CEO-only canonical department keys |
-| `mcp://directives/recent` | CEO-only directive metadata |
+| \`mcp://ceo/dashboard\` | CEO-only bounded executive overview |
+| \`mcp://ceo/private-memory\` | CEO-only private memory; never part of department context |
+| \`mcp://reports/approved\` | Reports approved by GM and WQC for the same version/hash |
+| \`mcp://reports/pending\` | Pending report metadata |
+| \`mcp://learning/approved\` | Approved organizational lessons |
+| \`mcp://audit/recent\` | CEO-only recent audit events |
+| \`mcp://organization/departments\` | CEO-only canonical department keys |
+| \`mcp://directives/recent\` | CEO-only directive metadata |
 
 ### Cloudflare HTTP MCP tools
 
 | Tool | Purpose |
 |---|---|
-| `get_ceo_dashboard` | Read the CEO-only executive dashboard projection |
-| `get_company_policy_stack` | Read safe governance boundary summary; does not expose secrets, private memory or hidden prompts |
-| `check_approval_required` | Read dual-review and consequential-action requirements |
+| \`get_ceo_dashboard\` | Read the CEO-only executive dashboard projection |
+| \`get_company_policy_stack\` | Read safe governance boundary summary; does not expose secrets, private memory or hidden prompts |
+| \`check_approval_required\` | Read dual-review and consequential-action requirements |
 
 Tool discovery is not a conversational AI agent. The Dashboard's CEO AI / Command page must not claim arbitrary tool execution is available.
 
@@ -232,17 +235,17 @@ Tool discovery is not a conversational AI agent. The Dashboard's CEO AI / Comman
 
 | Method and route | Purpose |
 |---|---|
-| `GET /healthz` | Worker liveness only |
-| `GET /readyz` | Turso/database readiness |
-| `POST /mcp` | Streamable HTTP JSON-RPC MCP transport |
-| `GET /v1/email/department-context` | Restricted Email Handler department context |
-| `GET /v1/dashboard` | CEO-only dashboard projection |
-| `GET /v1/reports` | Approved or pending report list |
-| `GET /v1/reports/:id` | Report detail and review evidence |
-| `POST /v1/reports` | CEO report submission; idempotency required |
-| `POST /v1/reports/:id/reviews` | GM/WQC role-bound review; same version/hash required |
-| `POST /v1/ceo/private-memory` | CEO-only private memory creation |
-| `POST /v1/learning` | CEO-authorized DIOLE lesson approval |
+| \`GET /healthz\` | Worker liveness only |
+| \`GET /readyz\` | Turso/database readiness |
+| \`POST /mcp\` | Streamable HTTP JSON-RPC MCP transport |
+| \`GET /v1/email/department-context\` | Restricted Email Handler department context |
+| \`GET /v1/dashboard\` | CEO-only dashboard projection |
+| \`GET /v1/reports\` | Approved or pending report list |
+| \`GET /v1/reports/:id\` | Report detail and review evidence |
+| \`POST /v1/reports\` | CEO report submission; idempotency required |
+| \`POST /v1/reports/:id/reviews\` | GM/WQC role-bound review; same version/hash required |
+| \`POST /v1/ceo/private-memory\` | CEO-only private memory creation |
+| \`POST /v1/learning\` | CEO-authorized DIOLE lesson approval |
 
 ### MCP authentication and governance
 
@@ -254,7 +257,7 @@ Tool discovery is not a conversational AI agent. The Dashboard's CEO AI / Comman
 - Private memory and audit resources have CEO-only checks.
 - Department context returns minimum necessary department operating information and explicitly excludes CEO private memory.
 
-**Separate transports:** the MCP repository also contains a Node.js stdio MCP server for local MCP clients. That stdio process is not the Cloudflare Dashboard HTTP endpoint. The deployed Cloudflare Worker has its own `cloudflare/worker.js` implementation and HTTP contract.
+**Separate transports:** the MCP repository also contains a Node.js stdio MCP server for local MCP clients. That stdio process is not the Cloudflare Dashboard HTTP endpoint. The deployed Cloudflare Worker has its own \`cloudflare/worker.js\` implementation and HTTP contract.
 
 ## Email Review and Email Handling
 
@@ -327,12 +330,12 @@ See the [independent CEO Email Handler source and operations guide](https://gith
 
 - Cloudflare Access is the edge identity gate.
 - Dashboard Worker independently verifies the Access JWT signature, RS256 algorithm, issuer, audience, expiry, not-before and subject.
-- Verified email must match server-side `ADMIN_EMAIL`.
+- Verified email must match server-side ADMIN_EMAIL.
 - State-changing Dashboard API POST requests enforce same-origin Origin checks and a 32 KiB body limit.
 - MCP endpoint is pinned to the approved HTTPS host/path.
 - Redirects are rejected and outbound calls have timeouts.
 - Credentials are retrieved server-side from Secrets Store; never exposed to browser JavaScript.
-- Private responses use `no-store`; private memory bypasses normal read cache.
+- Private responses use no-store; private memory bypasses normal read cache.
 - Errors are sanitized; dynamic UI values are HTML-escaped.
 - No client-side persistent storage for executive records.
 
@@ -357,7 +360,7 @@ See the [independent CEO Email Handler source and operations guide](https://gith
 
 ### Current edge-policy warning
 
-The last verified Cloudflare Access policy allowed the entire `@operavaglobal.com` domain and did not explicitly require MFA. Narrow this to the exact CEO identity and intended strong-authentication requirement before production. The Worker-level `ADMIN_EMAIL` check is additional defense, not a replacement for the edge policy.
+The last verified Cloudflare Access policy allowed the entire @operavaglobal.com domain and did not explicitly require MFA. Narrow this to the exact CEO identity and intended strong-authentication requirement before production. The Worker-level ADMIN_EMAIL check is additional defense, not a replacement for the edge policy.
 
 ## API reference
 
@@ -365,20 +368,20 @@ The last verified Cloudflare Access policy allowed the entire `@operavaglobal.co
 
 | Method and route | Purpose |
 |---|---|
-| `GET /healthz` | Dashboard Worker liveness |
-| `GET /readyz` | Downstream MCP/database readiness |
-| `GET /api/readiness` | Access-authenticated readiness details |
-| `GET /api/overview` | CEO-only executive overview |
-| `GET /api/resources` | MCP resource discovery |
-| `GET /api/resource?uri=mcp://...` | Strict allowlisted MCP resource read |
-| `GET /api/tools` | MCP tool discovery |
-| `POST /api/tool` | Fixed read-only MCP tool allowlist |
-| `GET /api/email-policy` | Local email policy, aliases and SLAs |
-| `POST /api/email-policy/assess-inbound` | Deterministic policy assessment |
-| `POST /api/email-policy/evaluate` | Employment-verification policy assessment |
-| `/api/email-review/*` | Email review proxy contract; production authentication/configuration must be verified before use |
+| \`GET /healthz\` | Dashboard Worker liveness |
+| \`GET /readyz\` | Downstream MCP/database readiness |
+| \`GET /api/readiness\` | Access-authenticated readiness details |
+| \`GET /api/overview\` | CEO-only executive overview |
+| \`GET /api/resources\` | MCP resource discovery |
+| \`GET /api/resource?uri=mcp://...\` | Strict allowlisted MCP resource read |
+| \`GET /api/tools\` | MCP tool discovery |
+| \`POST /api/tool\` | Fixed read-only MCP tool allowlist |
+| \`GET /api/email-policy\` | Local email policy, aliases and SLAs |
+| \`POST /api/email-policy/assess-inbound\` | Deterministic policy assessment |
+| \`POST /api/email-policy/evaluate\` | Employment-verification policy assessment |
+| \`/api/email-review/*\` | Email review proxy contract; production authentication/configuration must be verified before use |
 
-All Dashboard `/api/*` endpoints require the Cloudflare Access assertion and exact CEO identity authorization. The email-review proxy requires the additional private server-to-server credential before production release.
+All Dashboard /api/* endpoints require the Cloudflare Access assertion and exact CEO identity authorization. The email-review proxy requires the additional private server-to-server credential before production release.
 
 ## Data governance
 
@@ -389,7 +392,7 @@ All Dashboard `/api/*` endpoints require the Cloudflare Access assertion and exa
 | Department operating context | Department source / MCP allowlist | Minimum necessary access |
 | Report review evidence | MCP + Turso | Exact version and hash; GM + WQC |
 | Email cases and approvals | Email Handler database | Isolated from CEO private memory |
-| Raw email and generated documents | Operava R2 | Quarantine, access and retention controls |
+| Raw email and generated documents | CEO R2 | Private access and retention controls |
 | Email delivery | AWS SES | Only after human approval and timing gates |
 | Audit events | MCP / Email Handler audit stores | Append-only operational evidence |
 
@@ -399,13 +402,13 @@ Do not merge the Email Handler case database with the CEO private-memory store o
 
 Requirements: Node.js supported by the repository toolchain and npm.
 
-```bash
+\`\`\`bash
 npm install --no-audit --no-fund
 npm run typecheck
 npm test
 npx wrangler deploy --dry-run --outdir=dist
 npm run dev
-```
+\`\`\`
 
 The repository test command includes email policy/routing, AI review, Turso adapter, templates, MCP configuration, Worker binding configuration and security regression tests.
 
@@ -415,7 +418,7 @@ Production deployment requires an explicit approved workflow. Never deploy as pa
 
 ## Screenshots
 
-A genuine authenticated Dashboard screenshot has **not yet been captured**. On the latest live inventory, the `ceo-dashboard` Worker was absent from the IM THE CEO MCP account and its former public URL returned HTTP 404. A screenshot of a mock, source-code preview or unconnected local shell must not be labelled as the live Dashboard.
+A genuine authenticated Dashboard screenshot has **not yet been captured**. On the latest live inventory, the ceo-dashboard Worker was absent from the IM THE CEO MCP account and its former public URL returned HTTP 404. A screenshot of a mock, source-code preview or unconnected local shell must not be labelled as the live Dashboard.
 
 After deployment and successful CEO Access authentication:
 
@@ -424,15 +427,15 @@ After deployment and successful CEO Access authentication:
 3. Capture the desktop Overview and representative module views.
 4. Capture the responsive mobile navigation and overview.
 5. Redact personal, employee, client and confidential case data.
-6. Store approved images under `docs/screenshots/` and link them here with capture date, environment and build/commit identifier.
+6. Store approved images under docs/screenshots/ and link them here with capture date, environment and build/commit identifier.
 
 Suggested screenshot set:
 
 | File | View |
 |---|---|
-| `docs/screenshots/ceo-dashboard-overview.png` | Authenticated desktop overview |
-| `docs/screenshots/ceo-dashboard-email-review.png` | Redacted email-review queue |
-| `docs/screenshots/ceo-dashboard-mobile.png` | Responsive mobile view |
+| docs/screenshots/ceo-dashboard-overview.png | Authenticated desktop overview |
+| docs/screenshots/ceo-dashboard-email-review.png | Redacted email-review queue |
+| docs/screenshots/ceo-dashboard-mobile.png | Responsive mobile view |
 
 These are target filenames only; no screenshot files are being represented as existing.
 
@@ -475,7 +478,7 @@ The historical Operava Email Handler snapshots in this repository describe that 
 
 ## Production release checklist
 
-- [ ] MCP `/readyz` returns HTTP 200.
+- [ ] MCP /readyz returns HTTP 200.
 - [ ] Dashboard Worker deployed in the correct Cloudflare account.
 - [ ] CEO-only Cloudflare Access policy and MFA/strong authentication verified.
 - [ ] Dashboard JWT, exact CEO allowlist and same-origin checks pass.
@@ -494,14 +497,14 @@ The historical Operava Email Handler snapshots in this repository describe that 
 
 ## Repository documentation
 
-- `docs/CEO-DASHBOARD-PRODUCT-SPEC.md` — product and feature specification.
-- `docs/CEO-DASHBOARD-UI-REQUIREMENTS.md` — UI behavior and acceptance requirements.
-- `docs/REFERENCE-UI-MCP-MAPPING.md` — module-to-MCP mapping and read/write boundaries.
-- `docs/DATA-ACCESS-MATRIX.md` — data access and role boundaries.
-- `docs/LIVE-DEPLOYMENT-RECHECK-2026-11-22.md` — latest verified live account inventory, corrected binding and production blockers.
-- `docs/LIVE-DEPLOYMENT-RECHECK-2026-11-21.md` — prior historical inventory.
-- `workers/CEO_DASHBOARD_EMAILHANDLERS_WORKER/README.md` — email intake, AI, review and SES behavior.
-- `workers/CEO_DASHBOARD_EMAILHANDLERS_WORKER/docs/` — Email Handler API, process, security and operations.
+- docs/CEO-DASHBOARD-PRODUCT-SPEC.md — product and feature specification.
+- docs/CEO-DASHBOARD-UI-REQUIREMENTS.md — UI behavior and acceptance requirements.
+- docs/REFERENCE-UI-MCP-MAPPING.md — module-to-MCP mapping and read/write boundaries.
+- docs/DATA-ACCESS-MATRIX.md — data access and role boundaries.
+- docs/LIVE-DEPLOYMENT-RECHECK-2026-11-22.md — latest verified live account inventory, corrected binding and production blockers.
+- docs/LIVE-DEPLOYMENT-RECHECK-2026-11-21.md — prior historical inventory.
+- workers/CEO_DASHBOARD_EMAILHANDLERS_WORKER/README.md — email intake, AI, review and SES behavior.
+- workers/CEO_DASHBOARD_EMAILHANDLERS_WORKER/docs/ — Email Handler API, process, security and operations.
 - [IM THE CEO MCP repository](https://github.com/DevJel/IM_THE_CEO_MCP) — MCP server, Worker transport, database and governance contracts.
 
 ---
