@@ -37,14 +37,16 @@ jobs:
       - name: Validate source
         run: |
           npm run typecheck
+          npm test
           npx wrangler deploy --dry-run --outdir=dist
 
       - name: Verify release configuration
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
-          ACCESS_TEAM_DOMAIN="$(node -p 'JSON.parse(require("fs").readFileSync("wrangler.jsonc","utf8")).vars.ACCESS_TEAM_DOMAIN')"
-          ACCESS_AUD="$(node -p 'JSON.parse(require("fs").readFileSync("wrangler.jsonc","utf8")).vars.ACCESS_AUD')"
+          read_var() { node -e 'const fs=require("fs");const raw=fs.readFileSync("wrangler.jsonc","utf8").replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm,"");const cfg=JSON.parse(raw);process.stdout.write(String(cfg.vars?.[process.argv[1]]??""));' "$1"; }
+          ACCESS_TEAM_DOMAIN="$(read_var ACCESS_TEAM_DOMAIN)"
+          ACCESS_AUD="$(read_var ACCESS_AUD)"
           test -n "$ACCESS_TEAM_DOMAIN" || (echo "Missing ACCESS_TEAM_DOMAIN in wrangler.jsonc"; exit 1)
           test -n "$ACCESS_AUD" || (echo "Missing ACCESS_AUD in wrangler.jsonc"; exit 1)
           test -n "$CLOUDFLARE_API_TOKEN" || (echo "Missing CLOUDFLARE_API_TOKEN"; exit 1)
