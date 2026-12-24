@@ -1,16 +1,11 @@
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
-import crypto from "node:crypto";
 import worker, { html } from "./src/index.js";
-import {
-  assessInboundEmail,
-  COMMUNICATION_TEMPLATES,
-  DEPARTMENT_ALIASES,
-  EMAIL_HANDLING_POLICY_VERSION,
-  EMPLOYMENT_VERIFICATION_ALLOWED_FIELDS,
-  EMPLOYMENT_VERIFICATION_PROHIBITED_FIELDS,
-  evaluateEmploymentVerification,
-  SLA_MINUTES
-} from "./src/departments/email-handling/index.js";
+import type { Env } from "./src/types.js";
+import { buildHtmlResponse, createRequestId, json } from "./src/lib/http.js";
+import { handleEmailPolicyRoute } from "./src/lib/email-policy-routes.js";
+import { handleCeoActionRoute } from "./src/lib/ceo-action-routes.js";
+import { probeMcpReadiness } from "./src/lib/mcp-client.js";
+import { checkRateLimit, getClientKey, rateLimitHeaders } from "./src/lib/rate-limit.js";
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || "0.0.0.0";
@@ -23,7 +18,7 @@ const secretBinding = (name: string) => ({
   }
 });
 
-const env = {
+const env: Env = {
   MCP_URL: secretBinding("MCP_URL"),
   MCP_TOKEN: secretBinding("MCP_TOKEN"),
   EMAIL_REVIEW_PROXY_TOKEN: secretBinding("EMAIL_REVIEW_PROXY_TOKEN"),
@@ -33,26 +28,15 @@ const env = {
   MCP_PROTOCOL: process.env.MCP_PROTOCOL || "streamable-http"
 };
 
-function jsonResponse(data: unknown, status = 200, extra: Record<string, string> = {}): Response {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: {
-      "content-type": "application/json; charset=utf-8",
-      "cache-control": "private, no-store",
-      "x-content-type-options": "nosniff",
-      "referrer-policy": "no-referrer",
-      ...extra
-    }
-  });
-}
-
 function buildRequestUrl(req: IncomingMessage): string {
   const protoHeader = req.headers["x-forwarded-proto"];
   const proto = Array.isArray(protoHeader)
     ? protoHeader[0]
     : (protoHeader || "http").split(",")[0].trim();
   const hostHeader = req.headers["x-forwarded-host"] || req.headers.host;
-  const host = (Array.isArray(hostHeader) ? hostHeader[0] : hostHeader || `127.0.0.1:${PORT}`).split(",")[0].trim();
+  const host = (Array.isArray(hostHeader) ? hostHeader[0] : hostHeader || `127.0.0.1:${PORT}`)
+    .split(",")[0]
+    .trim();
   return `${proto}://${host}${req.url || "/"}`;
 }
 
@@ -73,6 +57,8 @@ async function readBodyBuffer(req: IncomingMessage, maxBytes = MAX_LOCAL_BODY_BY
 }
 
 async function handleLocalPreview(request: Request, url: URL): Promise<Response> {
+  const requestId = createRequestId();
+
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: { allow: "GET, POST, OPTIONS" } });
   }
@@ -86,189 +72,71 @@ async function handleLocalPreview(request: Request, url: URL): Promise<Response>
   }
 
   if (url.pathname === "/" && request.method === "GET") {
-    const nonce = crypto.randomBytes(18).toString("base64");
-    const page = html
-      .replace("<style>", `<style nonce="${nonce}">`)
-      .replace("<script>", `<script nonce="${nonce}">`);
-    return new Response(page, {
-      status: 200,
-      headers: {
-        "content-type": "text/html; charset=utf-8",
-        "cache-control": "private, no-store",
-        "content-security-policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; img-src 'self' data:; frame-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'; font-src 'self'`,
-        "referrer-policy": "no-referrer",
-        "x-content-type-options": "nosniff",
-        "permissions-policy": "camera=(), microphone=(), geolocation=()"
-      }
-    });
+    return buildHtmlResponse(html, { allowFraming: true, requestId });
   }
 
   if (url.pathname.startsWith("/api/")) {
     if (!["GET", "POST"].includes(request.method)) {
-      return jsonResponse({ error: "Method not allowed." }, 405);
+      return json({ error: "Method not allowed." }, 405, {}, requestId);
+    }
+
+    const clientKey = getClientKey(request, "local-preview");
+    const isWrite = request.method === "POST";
+    const rl = checkRateLimit(
+      `node:${isWrite ? "w" : "r"}:${clientKey}`,
+      isWrite ? 60 : 180,
+      60_000
+    );
+    if (!rl.allowed) {
+      return json(
+        { error: "Too many requests. Please wait and try again." },
+        429,
+        rateLimitHeaders(rl),
+        requestId
+      );
     }
 
     if (request.method === "POST") {
       const origin = request.headers.get("origin");
       if (origin && origin !== url.origin) {
-        return jsonResponse({ error: "Cross-origin request blocked." }, 403);
+        return json({ error: "Cross-origin request blocked." }, 403, {}, requestId);
       }
     }
 
     if (url.pathname === "/api/readiness" && request.method === "GET") {
-      const mcpUrl = await env.MCP_URL.get();
-      const mcpToken = await env.MCP_TOKEN.get();
-      if (!mcpUrl || !mcpToken) {
-        return jsonResponse(
-          { ok: false, dashboard: "local_preview", mcp: "credentials_unavailable", database: "unknown" },
-          503
-        );
-      }
-      return worker.fetch(request, env);
+      const readiness = await probeMcpReadiness(env);
+      return json(
+        { ok: readiness.ok, dashboard: "local_preview", mcp: readiness.mcp, database: readiness.database },
+        readiness.status,
+        {},
+        requestId
+      );
     }
 
-    if (url.pathname === "/api/email-policy" && request.method === "GET") {
-      return jsonResponse({
-        policyVersion: EMAIL_HANDLING_POLICY_VERSION,
-        department: "Email Handling Team",
-        externalSenderPolicy: "Use official department aliases only; EHT remains invisible to external recipients.",
-        departments: DEPARTMENT_ALIASES,
-        slaFirstResponseMinutes: SLA_MINUTES,
-        employmentVerification: {
-          allowedFields: EMPLOYMENT_VERIFICATION_ALLOWED_FIELDS,
-          prohibitedFields: EMPLOYMENT_VERIFICATION_PROHIBITED_FIELDS,
-          requireValidConsentOrVerifiedLegalBasis: true,
-          requireRequesterAndPurposeVerification: true,
-          requireHrAndComplianceApproval: true
-        },
-        source: "CEO_DASHBOARD_LOCAL_POLICY"
-      });
-    }
+    const policyResponse = await handleEmailPolicyRoute(request, url, requestId);
+    if (policyResponse) return policyResponse;
 
-    if (url.pathname === "/api/email-policy/templates" && request.method === "GET") {
-      return jsonResponse({
-        policyVersion: EMAIL_HANDLING_POLICY_VERSION,
-        templates: COMMUNICATION_TEMPLATES,
-        signatureFormat:
-          "[Authorized Employee Name]\n[Department Name]\nOperava Global\n[Official Department Alias]\nwww.operavaglobal.com",
-        confidentialityFooter:
-          "This email and any attachments may contain confidential and privileged information intended solely for the named recipient. Unauthorized use, disclosure, copying, or distribution is prohibited. If you have received this communication in error, please notify the sender immediately and delete the message. © Operava Global. All Rights Reserved."
-      });
-    }
+    const ceoActionResponse = await handleCeoActionRoute(
+      request,
+      url,
+      "ceo-local-workspace",
+      requestId,
+      "local_governed_workspace"
+    );
+    if (ceoActionResponse) return ceoActionResponse;
 
-    if (url.pathname === "/api/email-policy/assess-inbound" && request.method === "POST") {
-      const raw = await request.text();
-      if (raw.length > 4096) return jsonResponse({ error: "Request body too large." }, 413);
-      let body: Record<string, unknown>;
-      try {
-        body = JSON.parse(raw) as Record<string, unknown>;
-      } catch {
-        return jsonResponse({ error: "Invalid JSON request." }, 400);
-      }
-      const departments = new Set(Object.keys(DEPARTMENT_ALIASES));
-      const priorities = new Set(Object.keys(SLA_MINUTES));
-      if (
-        typeof body.department !== "string" ||
-        !departments.has(body.department) ||
-        typeof body.priority !== "string" ||
-        !priorities.has(body.priority)
-      ) {
-        return jsonResponse({ error: "A recognized department and priority are required." }, 400);
-      }
-      const riskKeys = [
-        "legalThreat",
-        "regulatoryConcern",
-        "privacyRisk",
-        "reputationalRisk",
-        "executiveInvolvement",
-        "fraudIndicator",
-        "authenticityConcern"
-      ];
-      if (riskKeys.some(key => body[key] !== undefined && typeof body[key] !== "boolean")) {
-        return jsonResponse({ error: "Risk indicators must be boolean values." }, 400);
-      }
-      const assessment = assessInboundEmail({
-        department: body.department as keyof typeof DEPARTMENT_ALIASES,
-        priority: body.priority as keyof typeof SLA_MINUTES,
-        legalThreat: body.legalThreat as boolean | undefined,
-        regulatoryConcern: body.regulatoryConcern as boolean | undefined,
-        privacyRisk: body.privacyRisk as boolean | undefined,
-        reputationalRisk: body.reputationalRisk as boolean | undefined,
-        executiveInvolvement: body.executiveInvolvement as boolean | undefined,
-        fraudIndicator: body.fraudIndicator as boolean | undefined,
-        authenticityConcern: body.authenticityConcern as boolean | undefined
-      });
-      return jsonResponse({
-        policyVersion: EMAIL_HANDLING_POLICY_VERSION,
-        assessment,
-        source: "CEO_DASHBOARD_LOCAL_POLICY",
-        automatedSend: false
-      });
-    }
-
-    if (url.pathname === "/api/email-policy/evaluate" && request.method === "POST") {
-      const raw = await request.text();
-      if (raw.length > 8192) return jsonResponse({ error: "Request body too large." }, 413);
-      let body: Record<string, unknown>;
-      try {
-        body = JSON.parse(raw) as Record<string, unknown>;
-      } catch {
-        return jsonResponse({ error: "Invalid JSON request." }, 400);
-      }
-      const boolKeys = [
-        "requesterIdentityVerified",
-        "purposeVerified",
-        "employeeConsentValid",
-        "legallyRequired"
-      ];
-      if (
-        boolKeys.some(key => typeof body[key] !== "boolean") ||
-        !["verified", "uncertain", "failed"].includes(String(body.authenticity)) ||
-        !["clear", "suspicious", "failed"].includes(String(body.integrity)) ||
-        !Array.isArray(body.requestedFields) ||
-        body.requestedFields.length > 10 ||
-        body.requestedFields.some(value => typeof value !== "string" || value.length > 80)
-      ) {
-        return jsonResponse({ error: "Invalid employment-verification assessment." }, 400);
-      }
-      const requestedFields = body.requestedFields as string[];
-      const allowedInputFields = new Set<string>([
-        ...EMPLOYMENT_VERIFICATION_ALLOWED_FIELDS,
-        ...EMPLOYMENT_VERIFICATION_PROHIBITED_FIELDS
-      ]);
-      if (requestedFields.some(value => !allowedInputFields.has(value))) {
-        return jsonResponse({ error: "Requested field is not recognized by the policy registry." }, 400);
-      }
-      const decision = evaluateEmploymentVerification({
-        requesterIdentityVerified: body.requesterIdentityVerified as boolean,
-        purposeVerified: body.purposeVerified as boolean,
-        employeeConsentValid: body.employeeConsentValid as boolean,
-        legallyRequired: body.legallyRequired as boolean,
-        authenticity: body.authenticity as "verified" | "uncertain" | "failed",
-        integrity: body.integrity as "clear" | "suspicious" | "failed",
-        requestedFields,
-        hrApproval: false,
-        complianceApproval: false
-      });
-      return jsonResponse({
-        policyVersion: EMAIL_HANDLING_POLICY_VERSION,
-        decision,
-        approvalEvidence: "NOT_CONNECTED",
-        releasePermitted: false,
-        message: "This endpoint is a policy assessment aid only. It cannot authorize disclosure or send email."
-      });
-    }
-
-    return jsonResponse(
+    return json(
       {
         error:
           "Live executive backend services are not configured in this local preview environment. Set MCP_URL, MCP_TOKEN, ADMIN_EMAIL, and EMAIL_REVIEW_PROXY_TOKEN to connect."
       },
-      503
+      503,
+      {},
+      requestId
     );
   }
 
-  return jsonResponse({ error: "Not found." }, 404);
+  return json({ error: "Not found." }, 404, {}, requestId);
 }
 
 const server = http.createServer(async (req: IncomingMessage, res: ServerResponse) => {
